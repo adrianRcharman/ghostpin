@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.SpeedUnit
 import com.ghostpin.app.domain.model.TelemetrySnapshot
@@ -49,7 +50,7 @@ class TelemetryHudController(
         val density = context.resources.displayMetrics.density
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            contentDescription = "GhostPin live telemetry HUD, drag to move"
+            contentDescription = context.getString(R.string.overlay_hud_desc)
             setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#DD060A0F"))
@@ -67,7 +68,7 @@ class TelemetryHudController(
         headerView = header
 
         val readout = TextView(context).apply {
-            text = "Waiting for telemetry..."
+            text = context.getString(R.string.overlay_hud_waiting)
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#E2E8F0"))
@@ -145,7 +146,12 @@ class TelemetryHudController(
         runCatching { windowManager.addView(root, lp) }.onFailure { rootView = null }
     }
 
-    fun update(snapshot: TelemetrySnapshot, speedUnit: SpeedUnit) {
+    fun update(
+        snapshot: TelemetrySnapshot,
+        speedUnit: SpeedUnit,
+        showPlaceName: Boolean = true,
+        showSessionStats: Boolean = true
+    ) {
         handler.post {
             val h = headerView ?: return@post
             val r = readoutView ?: return@post
@@ -160,6 +166,16 @@ class TelemetryHudController(
             val altStr = p?.let { String.format(Locale.US, "%.1fm", it.alt) } ?: "--"
             val spdConverted = speedUnit.fromKmh(snapshot.speedMps * 3.6)
             val cardinal = GeoMath.cardinalDirection(snapshot.bearingDegrees.toDouble())
+            val placeLine = if (showPlaceName && snapshot.resolvedPlaceName.isNotBlank()) {
+                "\nLOC: ${snapshot.resolvedPlaceName.take(36)}"
+            } else {
+                ""
+            }
+            val sessionLine = if (showSessionStats) {
+                "\nSES: ${GeoMath.formatDistance(snapshot.sessionDistanceMeters)} • ${GeoMath.formatDuration(snapshot.sessionElapsedSeconds)}"
+            } else {
+                ""
+            }
             val cdStr = if (snapshot.cooldownRemainingSeconds > 0) {
                 "\nCD : ${GeoMath.formatDuration(snapshot.cooldownRemainingSeconds)}"
             } else {
@@ -167,7 +183,7 @@ class TelemetryHudController(
             }
             r.text = String.format(
                 Locale.US,
-                "LAT: %s\nLNG: %s\nALT: %s  ACC: ±%.1fm\nSPD: %.1f %s (%.1fm/s)\nBRG: %.0f° %s  #%d%s",
+                "LAT: %s\nLNG: %s\nALT: %s  ACC: ±%.1fm\nSPD: %.1f %s (%.1fm/s)\nBRG: %.0f° %s  #%d%s%s%s",
                 latStr,
                 lngStr,
                 altStr,
@@ -178,6 +194,8 @@ class TelemetryHudController(
                 snapshot.bearingDegrees,
                 cardinal,
                 snapshot.tickCount,
+                placeLine,
+                sessionLine,
                 cdStr
             )
         }

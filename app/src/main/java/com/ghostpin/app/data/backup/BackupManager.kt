@@ -43,6 +43,8 @@ class BackupManager(
             favorites = if (options.includeFavoritesAndFolders) database.favoriteDao().getAll() else emptyList(),
             routes = if (options.includeRoutes) database.savedRouteDao().getAll() else emptyList(),
             schedules = if (options.includeSchedules) database.scheduleDao().getAll() else emptyList(),
+            playlists = if (options.includeRoutes) database.playlistDao().getAll() else emptyList(),
+            playlistSteps = if (options.includeRoutes) database.playlistDao().getAllSteps() else emptyList(),
             profiles = if (options.includeProfiles) database.profileDao().getAll().filter { !it.isBuiltIn } else emptyList(),
             history = if (options.includeHistory) database.historyDao().getAll() else emptyList(),
             settings = rawSettings
@@ -85,6 +87,8 @@ class BackupManager(
                     database.folderDao().deleteAll()
                 }
                 if (options.includeRoutes) {
+                    database.playlistDao().deleteAllSteps()
+                    database.playlistDao().deleteAll()
                     database.savedRouteDao().deleteAll()
                 }
                 if (options.includeProfiles) {
@@ -119,6 +123,25 @@ class BackupManager(
                 }
             }
 
+            val playlistIdMap = mutableMapOf<Long, Long>()
+            if (options.includeRoutes && backup.playlists.isNotEmpty()) {
+                for (pl in backup.playlists) {
+                    val newPlId = database.playlistDao().insert(pl.copy(id = 0L))
+                    playlistIdMap[pl.id] = newPlId
+                }
+                val remappedSteps = backup.playlistSteps.mapNotNull { step ->
+                    val newPlId = playlistIdMap[step.playlistId] ?: return@mapNotNull null
+                    step.copy(
+                        id = 0L,
+                        playlistId = newPlId,
+                        routeId = step.routeId?.let { routeIdMap[it] }
+                    )
+                }
+                if (remappedSteps.isNotEmpty()) {
+                    database.playlistDao().insertSteps(remappedSteps)
+                }
+            }
+
             if (options.includeSchedules) {
                 for (schedule in backup.schedules) {
                     val mappedRouteId = if (schedule.actionType == "START_ROUTE") {
@@ -126,12 +149,22 @@ class BackupManager(
                     } else {
                         null
                     }
-                    val safeEnabled = if (schedule.actionType == "START_ROUTE" && mappedRouteId == null) {
-                        false
+                    val mappedPlaylistId = if (schedule.actionType == "START_PLAYLIST") {
+                        schedule.playlistId?.let { playlistIdMap[it] }
                     } else {
-                        schedule.enabled
+                        null
                     }
-                    val inserted = schedule.copy(id = 0L, routeId = mappedRouteId, enabled = safeEnabled)
+                    val safeEnabled = when {
+                        schedule.actionType == "START_ROUTE" && mappedRouteId == null -> false
+                        schedule.actionType == "START_PLAYLIST" && mappedPlaylistId == null -> false
+                        else -> schedule.enabled
+                    }
+                    val inserted = schedule.copy(
+                        id = 0L,
+                        routeId = mappedRouteId,
+                        playlistId = mappedPlaylistId,
+                        enabled = safeEnabled
+                    )
                     val newId = database.scheduleDao().insert(inserted)
                     restoredSchedules.add(inserted.copy(id = newId))
                 }

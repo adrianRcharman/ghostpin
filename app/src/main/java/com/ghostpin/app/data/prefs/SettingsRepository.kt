@@ -71,6 +71,9 @@ data class AppSettings(
     val joystickActiveOpacity: Float = 0.92f,
     val joystickIdleOpacity: Float = 0.42f,
     val telemetryHudVisible: Boolean = false,
+    val hudShowPlaceName: Boolean = true,
+    val hudShowSessionStats: Boolean = true,
+    val joystickHapticsEnabled: Boolean = true,
     val joystickPortraitX: Float = -1f,
     val joystickPortraitY: Float = -1f,
     val joystickLandscapeX: Float = -1f,
@@ -153,6 +156,9 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         val JOYSTICK_ACTIVE_OPACITY = floatPreferencesKey("joystick_active_opacity")
         val JOYSTICK_IDLE_OPACITY = floatPreferencesKey("joystick_idle_opacity")
         val TELEMETRY_HUD = booleanPreferencesKey("telemetry_hud")
+        val HUD_SHOW_PLACE_NAME = booleanPreferencesKey("hud_show_place_name")
+        val HUD_SHOW_SESSION_STATS = booleanPreferencesKey("hud_show_session_stats")
+        val JOYSTICK_HAPTICS = booleanPreferencesKey("joystick_haptics")
         val JOY_PORTRAIT_X = floatPreferencesKey("joy_portrait_x")
         val JOY_PORTRAIT_Y = floatPreferencesKey("joy_portrait_y")
         val JOY_LANDSCAPE_X = floatPreferencesKey("joy_landscape_x")
@@ -239,6 +245,9 @@ class SettingsRepository(private val context: Context) : SettingsStore {
             p[Keys.JOYSTICK_ACTIVE_OPACITY] = updated.joystickActiveOpacity.coerceIn(0.3f, 1.0f)
             p[Keys.JOYSTICK_IDLE_OPACITY] = updated.joystickIdleOpacity.coerceIn(0.15f, 1.0f)
             p[Keys.TELEMETRY_HUD] = updated.telemetryHudVisible
+            p[Keys.HUD_SHOW_PLACE_NAME] = updated.hudShowPlaceName
+            p[Keys.HUD_SHOW_SESSION_STATS] = updated.hudShowSessionStats
+            p[Keys.JOYSTICK_HAPTICS] = updated.joystickHapticsEnabled
             p[Keys.JOY_PORTRAIT_X] = updated.joystickPortraitX
             p[Keys.JOY_PORTRAIT_Y] = updated.joystickPortraitY
             p[Keys.JOY_LANDSCAPE_X] = updated.joystickLandscapeX
@@ -357,6 +366,9 @@ class SettingsRepository(private val context: Context) : SettingsStore {
         joystickActiveOpacity = (this[Keys.JOYSTICK_ACTIVE_OPACITY] ?: 0.92f).coerceIn(0.3f, 1.0f),
         joystickIdleOpacity = (this[Keys.JOYSTICK_IDLE_OPACITY] ?: 0.42f).coerceIn(0.15f, 1.0f),
         telemetryHudVisible = this[Keys.TELEMETRY_HUD] ?: false,
+        hudShowPlaceName = this[Keys.HUD_SHOW_PLACE_NAME] ?: true,
+        hudShowSessionStats = this[Keys.HUD_SHOW_SESSION_STATS] ?: true,
+        joystickHapticsEnabled = this[Keys.JOYSTICK_HAPTICS] ?: true,
         joystickPortraitX = this[Keys.JOY_PORTRAIT_X] ?: -1f,
         joystickPortraitY = this[Keys.JOY_PORTRAIT_Y] ?: -1f,
         joystickLandscapeX = this[Keys.JOY_LANDSCAPE_X] ?: -1f,

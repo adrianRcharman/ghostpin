@@ -1,6 +1,7 @@
 package com.ghostpin.app.domain.math
 
 import com.ghostpin.app.domain.model.GeoPoint
+import com.ghostpin.app.domain.model.RoutePoint
 import java.util.Locale
 import kotlin.math.acos
 import kotlin.math.asin
@@ -171,4 +172,46 @@ object GeoMath {
         lng = normalizeLongitude(lng),
         alt = alt
     )
+
+    data class SegmentProjection(
+        val insertIndex: Int,
+        val projectedPoint: GeoPoint,
+        val distanceMeters: Double
+    )
+
+    /**
+     * Finds the nearest point along any consecutive segment waypoints[i] -> waypoints[i+1]
+     * using local equirectangular projection for fast, accurate mid-segment pin insertion.
+     */
+    fun nearestSegmentInsertion(tap: GeoPoint, waypoints: List<RoutePoint>): SegmentProjection? {
+        if (waypoints.size < 2) return null
+        val cosLat = cos(Math.toRadians(tap.lat)).coerceAtLeast(0.01)
+        var best: SegmentProjection? = null
+
+        for (i in 0 until waypoints.size - 1) {
+            val a = waypoints[i].toGeoPoint()
+            val b = waypoints[i + 1].toGeoPoint()
+
+            val ax = (a.lng - tap.lng) * cosLat * 111_320.0
+            val ay = (a.lat - tap.lat) * 110_540.0
+            val bx = (b.lng - tap.lng) * cosLat * 111_320.0
+            val by = (b.lat - tap.lat) * 110_540.0
+
+            val dx = bx - ax
+            val dy = by - ay
+            val lenSq = dx * dx + dy * dy
+            val t = if (lenSq > 1e-9) (-(ax * dx + ay * dy) / lenSq).coerceIn(0.0, 1.0) else 0.0
+            val proj = interpolate(a, b, t)
+            val dist = haversineDistanceMeters(tap, proj)
+
+            if (best == null || dist < best.distanceMeters) {
+                best = SegmentProjection(
+                    insertIndex = i + 1,
+                    projectedPoint = proj,
+                    distanceMeters = dist
+                )
+            }
+        }
+        return best
+    }
 }

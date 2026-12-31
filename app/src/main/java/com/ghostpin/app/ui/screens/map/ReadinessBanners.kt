@@ -19,9 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.TravelTimeEstimate
 import com.ghostpin.app.domain.model.VpnMismatchState
@@ -45,7 +47,7 @@ fun ReadinessBanner(
                 Spacer(Modifier.width(8.dp))
                 Text(message, color = Color.White, fontSize = 11.sp)
             }
-            TextButton(onClick = onFix) { Text("Fix", color = Color(0xFFFDE047)) }
+            TextButton(onClick = onFix) { Text(stringResource(R.string.action_fix), color = Color(0xFFFDE047)) }
         }
     }
 }
@@ -63,7 +65,7 @@ fun VpnMismatchBanner(mismatch: VpnMismatchState) {
             Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                "IP Mismatch: Public IP is ${mismatch.ipCountryCode} (${mismatch.ipCity}), spoof pin is ${mismatch.spoofCountryCode}. Enable matching VPN!",
+                stringResource(R.string.map_vpn_mismatch, mismatch.ipCountryCode, mismatch.ipCity, mismatch.spoofCountryCode),
                 color = Color.White,
                 fontSize = 11.sp
             )
@@ -84,21 +86,21 @@ fun CooldownPill(cooldownRemainingSeconds: Long, travelEst: TravelTimeEstimate?)
         ) {
             if (cooldownRemainingSeconds > 0L) {
                 Text(
-                    "Cooldown: ${GeoMath.formatDuration(cooldownRemainingSeconds)}",
+                    stringResource(R.string.map_cooldown_remaining, GeoMath.formatDuration(cooldownRemainingSeconds)),
                     color = Color(0xFFFBBF24),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 )
             } else {
                 Text(
-                    "Last Jump: ${GeoMath.formatDistance(travelEst?.distanceMeters ?: 0.0)}",
+                    stringResource(R.string.map_last_jump, GeoMath.formatDistance(travelEst?.distanceMeters ?: 0.0)),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
             travelEst?.let { est ->
                 Text(
-                    "Drive ${GeoMath.formatDuration(est.driveSeconds)} • Fly ${GeoMath.formatDuration(est.flightSeconds)}",
+                    stringResource(R.string.map_travel_summary, GeoMath.formatDuration(est.driveSeconds), GeoMath.formatDuration(est.flightSeconds)),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

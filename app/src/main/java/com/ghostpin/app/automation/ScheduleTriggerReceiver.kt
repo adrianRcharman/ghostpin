@@ -39,6 +39,15 @@ class ScheduleTriggerReceiver : BroadcastReceiver(), KoinComponent {
 
                 when (schedule.actionType) {
                     "STOP" -> dispatcher.dispatch(SpoofCommand.Stop)
+                    "START_PLAYLIST" -> {
+                        val playlistId = schedule.playlistId ?: return@launch
+                        dispatcher.dispatch(
+                            SpoofCommand.StartPlaylistById(
+                                playlistId = playlistId,
+                                sourceType = "SCHEDULE"
+                            )
+                        )
+                    }
                     "START_ROUTE" -> {
                         val routeId = schedule.routeId ?: return@launch
                         dispatcher.dispatch(

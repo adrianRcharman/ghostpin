@@ -3,6 +3,8 @@ package com.ghostpin.app.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ghostpin.app.data.db.FavoriteEntity
+import com.ghostpin.app.data.db.PlaylistEntity
+import com.ghostpin.app.data.db.PlaylistStepEntity
 import com.ghostpin.app.data.db.SavedRouteEntity
 import com.ghostpin.app.data.prefs.AppSettings
 import com.ghostpin.app.domain.geo.GeoFormatRegistry
@@ -10,10 +12,14 @@ import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.LoopMode
 import com.ghostpin.app.domain.model.RecordingState
 import com.ghostpin.app.domain.model.RoutePoint
+import com.ghostpin.app.domain.model.SpoofSessionRecordingState
 import com.ghostpin.app.domain.ports.FavoritesRepository
+import com.ghostpin.app.domain.ports.PlaylistWithSteps
+import com.ghostpin.app.domain.ports.PlaylistsRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.SettingsStore
 import com.ghostpin.app.engine.RealGpsRecorder
+import com.ghostpin.app.engine.SpoofSessionRecorder
 import com.ghostpin.app.service.SpoofCommand
 import com.ghostpin.app.service.SpoofingCommandDispatcher
 import com.ghostpin.app.service.SpoofingStateHolder
@@ -38,13 +44,20 @@ class RoutesViewModel(
     private val favoritesRepository: FavoritesRepository,
     private val settingsStore: SettingsStore,
     private val gpsRecorder: RealGpsRecorder,
-    private val dispatcher: SpoofingCommandDispatcher
+    private val dispatcher: SpoofingCommandDispatcher,
+    private val sessionRecorder: SpoofSessionRecorder,
+    private val playlistsRepository: PlaylistsRepository
 ) : ViewModel() {
 
     val routes: StateFlow<List<SavedRouteEntity>> = routesRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val playlists: StateFlow<List<PlaylistWithSteps>> = playlistsRepository.observeAllWithSteps()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val recording: StateFlow<RecordingState> = gpsRecorder.state
+
+    val sessionRecording: StateFlow<SpoofSessionRecordingState> = sessionRecorder.state
 
     val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppSettings())
@@ -169,6 +182,83 @@ class RoutesViewModel(
     }
     fun toggleElevationModulation(enabled: Boolean) {
         viewModelScope.launch { settingsStore.update { it.copy(elevationSpeedModulation = enabled) } }
+    }
+
+    fun startSpoofSessionRecording() {
+        sessionRecorder.start()
+        _effects.tryEmit(RoutesUiEffect.Toast("Recording injected spoof fixes…"))
+    }
+
+    fun stopSpoofSessionRecording() {
+        val captured = sessionRecorder.stop()
+        _effects.tryEmit(RoutesUiEffect.Toast("Stopped QA recording (${captured.size} fixes)"))
+    }
+
+    suspend fun buildSessionExportContent(formatId: String): Pair<String, String>? =
+        withContext(Dispatchers.IO) {
+            val fixes = sessionRecorder.snapshotFixes()
+            if (fixes.isEmpty()) return@withContext null
+            val baseName = "ghostpin_qa_session_${fixes.first().timestampEpochMs}"
+            val content = when (formatId.lowercase()) {
+                "nmea" -> sessionRecorder.exportNmea(fixes)
+                else -> sessionRecorder.exportGpx(baseName, fixes)
+            }
+            baseName to content
+        }
+
+    fun replayRecordedSession() {
+        val pts = sessionRecorder.toReplayRoutePoints()
+        if (pts.size < 2) {
+            _effects.tryEmit(RoutesUiEffect.Toast("Need at least 2 recorded fixes to replay"))
+            return
+        }
+        viewModelScope.launch {
+            val s = settingsStore.current()
+            val res = dispatcher.dispatch(
+                SpoofCommand.StartRoutePoints(
+                    name = "QA Replay (${pts.size} fixes)",
+                    points = pts,
+                    loopMode = LoopMode.STOP,
+                    speedKmh = s.defaultSpeedKmh,
+                    originalTimingReplay = true
+                )
+            )
+            if (res.ok) _effects.tryEmit(RoutesUiEffect.NavigateToMap)
+            else _effects.tryEmit(RoutesUiEffect.Toast(res.message))
+        }
+    }
+
+    fun savePlaylist(playlist: PlaylistEntity, steps: List<PlaylistStepEntity>) {
+        if (playlist.name.isBlank()) {
+            _effects.tryEmit(RoutesUiEffect.Toast("Enter a playlist name"))
+            return
+        }
+        viewModelScope.launch {
+            playlistsRepository.saveWithSteps(playlist, steps)
+            _effects.tryEmit(RoutesUiEffect.Toast("Saved playlist '${playlist.name}'"))
+        }
+    }
+
+    fun deletePlaylist(playlist: PlaylistEntity) {
+        viewModelScope.launch {
+            playlistsRepository.deleteAndUnlinkSchedules(playlist)
+            _effects.tryEmit(RoutesUiEffect.Toast("Deleted playlist '${playlist.name}'"))
+        }
+    }
+
+    fun playPlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            val res = dispatcher.dispatch(SpoofCommand.StartPlaylistById(playlistId, sourceType = "PLAYLIST_UI"))
+            if (res.ok) _effects.tryEmit(RoutesUiEffect.NavigateToMap)
+            else _effects.tryEmit(RoutesUiEffect.Toast(res.message))
+        }
+    }
+
+    fun stopPlaylist() {
+        viewModelScope.launch {
+            dispatcher.dispatch(SpoofCommand.StopPlaylist)
+            _effects.tryEmit(RoutesUiEffect.Toast("Stopped active playlist"))
+        }
     }
 
     private fun computeDistance(points: List<RoutePoint>): Double {

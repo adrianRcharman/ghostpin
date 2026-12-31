@@ -18,6 +18,7 @@ import com.ghostpin.app.domain.model.SpeedPreset
 import com.ghostpin.app.domain.model.SpoofStatus
 import com.ghostpin.app.domain.model.TelemetrySnapshot
 import com.ghostpin.app.domain.ports.ElevationProvider
+import com.ghostpin.app.domain.ports.GeocodingProvider
 import com.ghostpin.app.domain.ports.HistoryRepository
 import com.ghostpin.app.domain.ports.IpGeoProvider
 import com.ghostpin.app.domain.ports.LocationInjector
@@ -27,7 +28,9 @@ import com.ghostpin.app.domain.realism.RealismEngine
 import com.ghostpin.app.domain.safety.CooldownCalculator
 import com.ghostpin.app.engine.CompassHeadingProvider
 import com.ghostpin.app.engine.MockLocationChecker
+import com.ghostpin.app.engine.SpoofSessionRecorder
 import com.ghostpin.app.engine.SpoofingSessionCoordinator
+import com.ghostpin.app.overlay.HudReverseGeocoder
 import com.ghostpin.app.overlay.JoystickOverlayController
 import com.ghostpin.app.overlay.TelemetryHudController
 import com.ghostpin.app.widget.TeleportWidgetProvider
@@ -52,11 +55,16 @@ class SpoofingForegroundService : LifecycleService() {
     private val settingsStore: SettingsStore by inject()
     private val historyRepository: HistoryRepository by inject()
     private val routesRepository: RoutesRepository by inject()
+    private val playlistsRepository: com.ghostpin.app.domain.ports.PlaylistsRepository by inject()
     private val favoritesRepository: com.ghostpin.app.domain.ports.FavoritesRepository by inject()
     private val elevationProvider: ElevationProvider by inject()
+    private val geocodingProvider: GeocodingProvider by inject()
     private val ipGeoProvider: IpGeoProvider by inject()
+    private val sessionRecorder: SpoofSessionRecorder by inject()
+    private val wearTelemetryBridge: com.ghostpin.app.wear.WearTelemetryBridge by inject()
 
     private lateinit var coordinator: SpoofingSessionCoordinator
+    private lateinit var hudReverseGeocoder: HudReverseGeocoder
     private lateinit var compassProvider: CompassHeadingProvider
     private lateinit var joystickOverlay: JoystickOverlayController
     private lateinit var hudOverlay: TelemetryHudController
@@ -76,6 +84,7 @@ class SpoofingForegroundService : LifecycleService() {
         NotificationHelper.ensureChannels(this)
         compassProvider = CompassHeadingProvider(this)
 
+        hudReverseGeocoder = HudReverseGeocoder(geocodingProvider)
         coordinator = SpoofingSessionCoordinator(
             locationInjector = locationInjector,
             realismEngine = realismEngine,
@@ -83,7 +92,9 @@ class SpoofingForegroundService : LifecycleService() {
             historyRepository = historyRepository,
             elevationProvider = elevationProvider,
             ipGeoProvider = ipGeoProvider,
-            compassAzimuthProvider = { compassProvider.azimuthDegrees.value.toDouble() }
+            compassAzimuthProvider = { compassProvider.azimuthDegrees.value.toDouble() },
+            sessionRecorder = sessionRecorder,
+            routesRepository = routesRepository
         )
 
         joystickOverlay = JoystickOverlayController(
@@ -119,7 +130,6 @@ class SpoofingForegroundService : LifecycleService() {
                     handleStartOutcome(coordinator.startOrTeleport(pin, fav.name, "JOYSTICK_FAV"), pin, isRoute = false)
                 }
             },
-            loadFavorites = { favoritesRepository.getAll() },
             onPositionChanged = { isLandscape, xFrac, yFrac ->
                 lifecycleScope.launch {
                     settingsStore.update {
@@ -210,7 +220,8 @@ class SpoofingForegroundService : LifecycleService() {
         val requiresForeground = action == ACTION_START ||
             action == ACTION_TELEPORT ||
             action == ACTION_START_ROUTE ||
-            action == ACTION_START_PATROL
+            action == ACTION_START_PATROL ||
+            action == ACTION_START_PLAYLIST
 
         if (requiresForeground) {
             if (!promoteToForeground()) {
@@ -252,6 +263,27 @@ class SpoofingForegroundService : LifecycleService() {
                     }
                     handleStartOutcome(outcome, points.first().toGeoPoint(), isRoute = true)
                 }
+            }
+            ACTION_START_PLAYLIST -> {
+                val playlistId = intent.getLongExtra(EXTRA_PLAYLIST_ID, -1L)
+                if (playlistId <= 0L) {
+                    if (coordinator.status == SpoofStatus.IDLE) stopForegroundAndSelf()
+                    return START_NOT_STICKY
+                }
+                lifecycleScope.launch {
+                    val data = playlistsRepository.getWithSteps(playlistId)
+                    if (data == null || data.steps.isEmpty()) {
+                        if (coordinator.status == SpoofStatus.IDLE) stopForegroundAndSelf()
+                        return@launch
+                    }
+                    val outcome = coordinator.startPlaylist(data.playlist, data.steps)
+                    val target = outcome.snapshot.targetPin ?: GeoPoint(coordinator.settings.lastLat, coordinator.settings.lastLng)
+                    handleStartOutcome(outcome, target, isRoute = coordinator.status == SpoofStatus.ROUTE_PLAYING)
+                }
+            }
+            ACTION_STOP_PLAYLIST -> {
+                SpoofingStateHolder.updateActiveRoutePoints(emptyList())
+                publishSnapshot(coordinator.stopPlaylist(), forceNotif = true)
             }
             ACTION_START_PATROL -> {
                 val lat = intent.getDoubleExtra(EXTRA_LAT, coordinator.settings.lastLat)
@@ -314,7 +346,12 @@ class SpoofingForegroundService : LifecycleService() {
                 if (show && MockLocationChecker.hasOverlayPermission(this)) {
                     hudOverlay.show()
                     SpoofingStateHolder.setHudVisible(true)
-                    hudOverlay.update(SpoofingStateHolder.telemetry.value, coordinator.settings.speedUnit)
+                    hudOverlay.update(
+                        SpoofingStateHolder.telemetry.value,
+                        coordinator.settings.speedUnit,
+                        coordinator.settings.hudShowPlaceName,
+                        coordinator.settings.hudShowSessionStats
+                    )
                 } else {
                     hudOverlay.hide()
                     SpoofingStateHolder.setHudVisible(false)
@@ -371,12 +408,30 @@ class SpoofingForegroundService : LifecycleService() {
                 lastTickMs = now
 
                 val cdRemaining = SpoofingStateHolder.cooldown.value?.remainingSeconds(now) ?: 0L
+                val wasRoutePlaying = coordinator.status == SpoofStatus.ROUTE_PLAYING
                 val snap = coordinator.stepTick(dtMs, cdRemaining)
                 if (snap != null) {
-                    publishSnapshot(snap, forceNotif = false)
+                    val routeJustCompleted = wasRoutePlaying && snap.status == SpoofStatus.ACTIVE
+                    val nextPlaylistOutcome = coordinator.advancePlaylistIfNeeded(dtMs, routeJustCompleted)
+                    if (nextPlaylistOutcome != null && nextPlaylistOutcome.started) {
+                        SpoofingStateHolder.updateActiveRoutePoints(coordinator.activeRoutePoints())
+                        publishSnapshot(nextPlaylistOutcome.snapshot, forceNotif = true)
+                    } else {
+                        publishSnapshot(snap, forceNotif = false)
+                    }
                     snap.targetPin?.let { p ->
                         if (coordinator.shouldRefreshElevation(p)) {
                             launch { coordinator.refreshElevation(p, force = false) }
+                        }
+                        if (hudOverlay.isShowing && coordinator.settings.hudShowPlaceName && hudReverseGeocoder.shouldQuery(p)) {
+                            launch {
+                                val place = hudReverseGeocoder.resolveIfMoved(
+                                    p,
+                                    coordinator.settings.customGeocoderUrl,
+                                    coordinator.settings.usePhotonGeocoder
+                                )
+                                coordinator.updateResolvedPlaceName(place)
+                            }
                         }
                     }
                 }
@@ -400,12 +455,21 @@ class SpoofingForegroundService : LifecycleService() {
             updateNotification(snapshot, force = false)
         }
         if (hudOverlay.isShowing) {
-            hudOverlay.update(snapshot, coordinator.settings.speedUnit)
+            hudOverlay.update(
+                snapshot,
+                coordinator.settings.speedUnit,
+                coordinator.settings.hudShowPlaceName,
+                coordinator.settings.hudShowSessionStats
+            )
         }
         if (snapshot.status != lastWidgetStatus) {
             lastWidgetStatus = snapshot.status
             SpoofTileService.requestTileUpdate(this)
             TeleportWidgetProvider.refreshAll(this)
+            com.ghostpin.app.automation.tasker.TaskerPluginContract.notifyConditionChanged(this)
+            lifecycleScope.launch { wearTelemetryBridge.pushCurrentState(force = true) }
+        } else {
+            lifecycleScope.launch { wearTelemetryBridge.pushCurrentState(force = false) }
         }
     }
 
@@ -414,6 +478,7 @@ class SpoofingForegroundService : LifecycleService() {
         tickJob = null
         compassProvider.stop()
         hideAndResetOverlays()
+        hudReverseGeocoder.reset()
         releaseWakeLock()
         SpoofingStateHolder.updateActiveRoutePoints(emptyList())
 
@@ -451,7 +516,8 @@ class SpoofingForegroundService : LifecycleService() {
                 idleOpacity = s.joystickIdleOpacity,
                 mode = s.joystickMode,
                 compassEnabled = s.compassModeEnabled,
-                speedPreset = nearestPreset
+                speedPreset = nearestPreset,
+                hapticsEnabled = s.joystickHapticsEnabled
             )
         }
     }
@@ -533,6 +599,7 @@ class SpoofingForegroundService : LifecycleService() {
         tickJob = null
         compassProvider.stop()
         hideAndResetOverlays()
+        hudReverseGeocoder.reset()
         releaseWakeLock()
         if (coordinator.status != SpoofStatus.IDLE) {
             locationInjector.safeStopAndRestoreRealGps()
@@ -553,6 +620,8 @@ class SpoofingForegroundService : LifecycleService() {
         const val ACTION_KILL_SWITCH = "com.ghostpin.app.service.KILL_SWITCH"
         const val ACTION_START_ROUTE = "com.ghostpin.app.service.START_ROUTE"
         const val ACTION_START_PATROL = "com.ghostpin.app.service.START_PATROL"
+        const val ACTION_START_PLAYLIST = "com.ghostpin.app.service.START_PLAYLIST"
+        const val ACTION_STOP_PLAYLIST = "com.ghostpin.app.service.STOP_PLAYLIST"
         const val ACTION_SCRUB_ROUTE = "com.ghostpin.app.service.SCRUB_ROUTE"
         const val ACTION_STOP_ROUTE = "com.ghostpin.app.service.STOP_ROUTE"
         const val ACTION_SET_SPEED = "com.ghostpin.app.service.SET_SPEED"
@@ -571,6 +640,7 @@ class SpoofingForegroundService : LifecycleService() {
         const val EXTRA_BEARING = "bearing"
         const val EXTRA_DISTANCE_METERS = "distance_meters"
         const val EXTRA_RADIUS_METERS = "radius_meters"
+        const val EXTRA_PLAYLIST_ID = "playlist_id"
         const val EXTRA_SHOW = "show"
 
         fun sendTeleport(context: Context, lat: Double, lng: Double, name: String = "", sourceType: String = "TELEPORT") {

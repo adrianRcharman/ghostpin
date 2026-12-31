@@ -113,6 +113,28 @@
             </intent-filter>
         </activity>
 
+        <!-- Native Locale / Tasker / MacroDroid Plugin Action Config UI (#71) -->
+        <activity
+            android:name=".automation.tasker.TaskerActionConfigActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.GhostPin">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_SETTING" />
+            </intent-filter>
+        </activity>
+
+        <!-- Native Locale / Tasker / MacroDroid Plugin Condition Config UI (#71) -->
+        <activity
+            android:name=".automation.tasker.TaskerConditionConfigActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.GhostPin">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.EDIT_CONDITION" />
+            </intent-filter>
+        </activity>
+
         <!-- Persistent Mock Location Foreground Service -->
         <service
             android:name=".service.SpoofingForegroundService"
@@ -143,6 +165,19 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Wear OS Data Layer Command Receiver (#73) -->
+        <service
+            android:name=".wear.WearCommandListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/ghostpin/cmd"
+                    android:scheme="wear" />
             </intent-filter>
         </service>
 
@@ -182,6 +217,25 @@
                 <action android:name="com.ghostpin.app.ACTION_SET_SPEED" />
                 <action android:name="com.ghostpin.app.ACTION_MOVE_VECTOR" />
                 <action android:name="com.ghostpin.app.ACTION_QUERY_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Tasker / MacroDroid Native Plugin Receivers (#71) -->
+        <receiver
+            android:name=".automation.tasker.TaskerFireReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.FIRE_SETTING" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".automation.tasker.TaskerQueryReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.twofortyfouram.locale.intent.action.QUERY_CONDITION" />
             </intent-filter>
         </receiver>
 

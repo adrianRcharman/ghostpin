@@ -8,6 +8,7 @@ import com.ghostpin.app.domain.model.GeoPoint
 import com.ghostpin.app.domain.model.LoopMode
 import com.ghostpin.app.domain.model.RoutePoint
 import com.ghostpin.app.domain.model.SpoofStatus
+import com.ghostpin.app.domain.ports.PlaylistsRepository
 import com.ghostpin.app.domain.ports.ProfilesRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.SettingsStore
@@ -55,6 +56,11 @@ sealed class SpoofCommand {
     data object Resume : SpoofCommand()
     data object Stop : SpoofCommand()
     data object StopRoute : SpoofCommand()
+    data class StartPlaylistById(
+        val playlistId: Long,
+        val sourceType: String = "PLAYLIST"
+    ) : SpoofCommand()
+    data object StopPlaylist : SpoofCommand()
 
     data class SetSpeed(val speedKmh: Double) : SpoofCommand()
 
@@ -90,7 +96,8 @@ class SpoofingCommandDispatcher(
     private val context: Context,
     private val routesRepository: RoutesRepository,
     private val profilesRepository: ProfilesRepository,
-    private val settingsStore: SettingsStore
+    private val settingsStore: SettingsStore,
+    private val playlistsRepository: PlaylistsRepository? = null
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
@@ -111,6 +118,8 @@ class SpoofingCommandDispatcher(
                 }
             }
             SpoofCommand.StopRoute -> dispatchControlIfActive(SpoofingForegroundService.ACTION_STOP_ROUTE, "route_stopped")
+            is SpoofCommand.StartPlaylistById -> dispatchStartPlaylistById(command)
+            SpoofCommand.StopPlaylist -> dispatchControlIfActive(SpoofingForegroundService.ACTION_STOP_PLAYLIST, "playlist_stopped")
             is SpoofCommand.SetSpeed -> dispatchSetSpeed(command.speedKmh)
             is SpoofCommand.MoveVector -> dispatchMoveVector(command)
             is SpoofCommand.ScrubRoute -> dispatchScrubRoute(command.fraction)
@@ -196,6 +205,23 @@ class SpoofingCommandDispatcher(
         }
         val first = validPts.first()
         return startForegroundSafe(intent, cmd.name.ifBlank { "Route" }, first.lat, first.lng)
+    }
+
+    private suspend fun dispatchStartPlaylistById(cmd: SpoofCommand.StartPlaylistById): CommandResult {
+        if (cmd.playlistId <= 0L) return CommandResult(false, "Invalid playlist_id")
+        val repo = playlistsRepository ?: return CommandResult(false, "Playlists not configured")
+        val data = repo.getWithSteps(cmd.playlistId) ?: return CommandResult(false, "Playlist not found")
+        if (data.steps.isEmpty()) return CommandResult(false, "Playlist has no steps")
+        val first = data.steps.first()
+        val settings = settingsStore.current()
+        val fallbackLat = if (first.lat.isFinite() && first.lat != 0.0) first.lat else settings.lastLat
+        val fallbackLng = if (first.lng.isFinite() && first.lng != 0.0) first.lng else settings.lastLng
+        val intent = Intent(context, SpoofingForegroundService::class.java).apply {
+            action = SpoofingForegroundService.ACTION_START_PLAYLIST
+            putExtra(SpoofingForegroundService.EXTRA_PLAYLIST_ID, cmd.playlistId)
+            putExtra(SpoofingForegroundService.EXTRA_NAME, data.playlist.name)
+        }
+        return startForegroundSafe(intent, data.playlist.name, fallbackLat, fallbackLng)
     }
 
     private suspend fun dispatchStartPatrol(cmd: SpoofCommand.StartPatrol): CommandResult {

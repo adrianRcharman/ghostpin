@@ -31,11 +31,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostpin.app.R
 import com.ghostpin.app.engine.MockLocationChecker
 import com.ghostpin.app.ui.viewmodel.DiagnosticsViewModel
 import org.koin.androidx.compose.koinViewModel
@@ -61,14 +63,14 @@ fun DiagnosticsScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
             }
-            Text("Provider Health & Diagnostics", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Injection Pipeline", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.diag_pipeline_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("Status: ${telemetry.status} • Mock Flag: ${if (telemetry.isMockFlagActive) "ON" else "OFF"}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 Text("Ticks: #${telemetry.tickCount} • Dropped: ${diag.droppedTicks} • Latency: ${diag.lastTickLatencyMs}ms", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 Text("Fused Play Services Mock: ${if (diag.fusedMockActive) "ACTIVE" else "INACTIVE"}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
@@ -80,10 +82,10 @@ fun DiagnosticsScreen(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Per-Provider Status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.diag_providers_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (diag.providers.isEmpty()) {
                     Text(
-                        "Start spoofing to collect live per-provider health metrics.",
+                        stringResource(R.string.diag_providers_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -120,7 +122,7 @@ fun DiagnosticsScreen(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("System Permissions Snapshot", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.diag_permissions_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("Fine Location: ${readiness.hasLocationPermission}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 Text("Background Location: ${readiness.hasBackgroundLocationPermission}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 Text("Mock App Selected: ${readiness.hasMockLocationSelected}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
@@ -141,7 +143,7 @@ fun DiagnosticsScreen(
         ) {
             Icon(Icons.Default.ContentCopy, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text("Copy Redacted Diagnostics Report")
+            Text(stringResource(R.string.diag_copy_report))
         }
     }
 }

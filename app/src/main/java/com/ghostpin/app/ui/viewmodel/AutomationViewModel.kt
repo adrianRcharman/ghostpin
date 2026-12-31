@@ -7,6 +7,8 @@ import com.ghostpin.app.automation.ScheduleManager
 import com.ghostpin.app.data.db.SavedRouteEntity
 import com.ghostpin.app.data.db.ScheduleEntity
 import com.ghostpin.app.data.prefs.AppSettings
+import com.ghostpin.app.domain.ports.PlaylistWithSteps
+import com.ghostpin.app.domain.ports.PlaylistsRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.SchedulesRepository
 import com.ghostpin.app.domain.ports.SettingsStore
@@ -21,6 +23,7 @@ class AutomationViewModel(
     private val settingsStore: SettingsStore,
     private val schedulesRepository: SchedulesRepository,
     routesRepository: RoutesRepository,
+    playlistsRepository: PlaylistsRepository,
     private val scheduleManager: ScheduleManager,
     private val localApiServer: LocalApiServer
 ) : ViewModel() {
@@ -32,6 +35,9 @@ class AutomationViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val routes: StateFlow<List<SavedRouteEntity>> = routesRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistWithSteps>> = playlistsRepository.observeAllWithSteps()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 8)

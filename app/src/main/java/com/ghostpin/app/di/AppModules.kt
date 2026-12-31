@@ -14,6 +14,7 @@ import com.ghostpin.app.data.remote.OsrmRoutingClient
 import com.ghostpin.app.data.repository.RoomFavoritesRepository
 import com.ghostpin.app.data.repository.RoomFoldersRepository
 import com.ghostpin.app.data.repository.RoomHistoryRepository
+import com.ghostpin.app.data.repository.RoomPlaylistsRepository
 import com.ghostpin.app.data.repository.RoomProfilesRepository
 import com.ghostpin.app.data.repository.RoomRoutesRepository
 import com.ghostpin.app.data.repository.RoomSchedulesRepository
@@ -24,6 +25,7 @@ import com.ghostpin.app.domain.ports.GeocodingProvider
 import com.ghostpin.app.domain.ports.HistoryRepository
 import com.ghostpin.app.domain.ports.IpGeoProvider
 import com.ghostpin.app.domain.ports.LocationInjector
+import com.ghostpin.app.domain.ports.PlaylistsRepository
 import com.ghostpin.app.domain.ports.ProfilesRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.RoutingProvider
@@ -33,7 +35,10 @@ import com.ghostpin.app.domain.realism.RealismEngine
 import com.ghostpin.app.engine.MockLocationEngine
 import com.ghostpin.app.engine.OfflineMapManager
 import com.ghostpin.app.engine.RealGpsRecorder
+import com.ghostpin.app.engine.SpoofSessionRecorder
+import com.ghostpin.app.engine.tiles.LocalTileServer
 import com.ghostpin.app.service.SpoofingCommandDispatcher
+import com.ghostpin.app.wear.WearTelemetryBridge
 import com.ghostpin.app.ui.viewmodel.AutomationViewModel
 import com.ghostpin.app.ui.viewmodel.BookmarksViewModel
 import com.ghostpin.app.ui.viewmodel.DiagnosticsViewModel
@@ -54,6 +59,7 @@ val databaseModule = module {
     single { get<GhostPinDatabase>().savedRouteDao() }
     single { get<GhostPinDatabase>().scheduleDao() }
     single { get<GhostPinDatabase>().profileDao() }
+    single { get<GhostPinDatabase>().playlistDao() }
 
     single { SettingsRepository(androidContext()) }
     single<SettingsStore> { get<SettingsRepository>() }
@@ -64,6 +70,7 @@ val databaseModule = module {
     single<SchedulesRepository> { RoomSchedulesRepository(get()) }
     single<HistoryRepository> { RoomHistoryRepository(get()) }
     single<ProfilesRepository> { RoomProfilesRepository(get()) }
+    single<PlaylistsRepository> { RoomPlaylistsRepository(get()) }
 
     single { BackupManager(get(), get(), get()) }
 }
@@ -105,8 +112,11 @@ val engineModule = module {
     single { MockLocationEngine(androidContext()) }
     single<LocationInjector> { get<MockLocationEngine>() }
     single { OfflineMapManager(androidContext()) }
+    single { LocalTileServer() }
     single { RealGpsRecorder(androidContext()) }
-    single { SpoofingCommandDispatcher(androidContext(), get(), get(), get()) }
+    single { SpoofSessionRecorder() }
+    single { SpoofingCommandDispatcher(androidContext(), get(), get(), get(), get()) }
+    single { WearTelemetryBridge(androidContext(), get(), get()) }
 }
 
 val automationModule = module {
@@ -116,9 +126,9 @@ val automationModule = module {
 
 val viewModelModule = module {
     viewModel { MapViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    viewModel { RoutesViewModel(get(), get(), get(), get(), get()) }
+    viewModel { RoutesViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { BookmarksViewModel(get(), get(), get(), get()) }
-    viewModel { AutomationViewModel(get(), get(), get(), get(), get()) }
+    viewModel { AutomationViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), get()) }
     viewModel { DiagnosticsViewModel() }
 }

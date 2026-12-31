@@ -125,4 +125,44 @@ class LocalApiServerTest {
         assertEquals(HttpStatusCode.OK, profs.status)
         assertTrue(profs.bodyAsText().contains("Custom QA"))
     }
+
+    @Test
+    fun webRemoteAndPointListRouteStart_workWithAuthAndValidation() = testApplication {
+        val db = mockk<GhostPinDatabase>(relaxed = true)
+        val dispatcher = mockk<SpoofingCommandDispatcher>(relaxed = true)
+        val routesRepo = mockk<RoutesRepository>(relaxed = true)
+        val profilesRepo = mockk<ProfilesRepository>(relaxed = true)
+        coEvery { dispatcher.dispatch(any<SpoofCommand>()) } returns CommandResult(true, "Started")
+
+        application {
+            configureGhostPinApi(testConfig(), db, dispatcher, routesRepo, profilesRepo)
+        }
+
+        // Web Remote HTML exposes Leaflet map, offline grid toggle, and draw route mode
+        val html = client.get("/") { header(HttpHeaders.Host, "localhost") }.bodyAsText()
+        assertTrue(html.contains("leafletMap"))
+        assertTrue(html.contains("Offline Grid"))
+        assertTrue(html.contains("Draw Route"))
+
+        // Point list with < 2 valid points -> 400
+        val badPts = client.post("/api/route/start") {
+            header(HttpHeaders.Host, "localhost")
+            header(HttpHeaders.Authorization, "Bearer secret-test-token")
+            header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            setBody("""{"name":"Bad","points":[{"lat":37.7,"lng":-122.4}]}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, badPts.status)
+
+        // Valid point list -> 200
+        val goodPts = client.post("/api/route/start") {
+            header(HttpHeaders.Host, "localhost")
+            header(HttpHeaders.Authorization, "Bearer secret-test-token")
+            header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            setBody("""{"name":"Drawn","points":[{"lat":37.7,"lng":-122.4},{"lat":37.71,"lng":-122.41}],"loop_mode":"LOOP"}""")
+        }
+        assertEquals(HttpStatusCode.OK, goodPts.status)
+        val json = org.json.JSONObject(goodPts.bodyAsText())
+        assertEquals(2, json.getInt("point_count"))
+        assertEquals("Drawn", json.getString("route"))
+    }
 }

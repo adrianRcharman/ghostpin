@@ -207,4 +207,49 @@ class RoomMigrationAndBackupTest {
         helper.close()
         ctx.deleteDatabase(dbName)
     }
+
+    @Test
+    fun migration2To3_createsPlaylistsTablesAndAddsSchedulePlaylistFk() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_v2_to_v3_test.db"
+        ctx.deleteDatabase(dbName)
+
+        val callback = object : SupportSQLiteOpenHelper.Callback(2) {
+            override fun onCreate(sqlDb: SupportSQLiteDatabase) {
+                sqlDb.execSQL("CREATE TABLE IF NOT EXISTS `saved_routes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `waypointsJson` TEXT NOT NULL, `snappedPointsJson` TEXT NOT NULL, `totalDistanceMeters` REAL NOT NULL, `defaultSpeedKmh` REAL NOT NULL, `loopMode` TEXT NOT NULL, `routingProfile` TEXT NOT NULL, `snapToRoads` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)")
+                sqlDb.execSQL("CREATE TABLE IF NOT EXISTS `schedules` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `hour` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `daysMask` INTEGER NOT NULL, `actionType` TEXT NOT NULL, `targetLat` REAL NOT NULL, `targetLng` REAL NOT NULL, `targetName` TEXT NOT NULL, `routeId` INTEGER, `enabled` INTEGER NOT NULL, FOREIGN KEY(`routeId`) REFERENCES `saved_routes`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL)")
+                sqlDb.execSQL("INSERT INTO `schedules` (`id`, `name`, `hour`, `minute`, `daysMask`, `actionType`, `targetLat`, `targetLng`, `targetName`, `routeId`, `enabled`) VALUES (1, 'Daily', 9, 0, 127, 'START_PIN', 37.7, -122.4, 'SF', NULL, 1)")
+            }
+
+            override fun onUpgrade(sqlDb: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbName)
+                .callback(callback)
+                .build()
+        )
+        val sqlDb = helper.writableDatabase
+        DatabaseMigrations.MIGRATION_2_3.migrate(sqlDb)
+
+        sqlDb.query("SELECT id, name, playlistId FROM schedules").use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst()
+            assertEquals(1L, c.getLong(0))
+            assertEquals("Daily", c.getString(1))
+            assertTrue(c.isNull(2))
+        }
+
+        val indexNames = mutableSetOf<String>()
+        sqlDb.query("SELECT name FROM sqlite_master WHERE type='index'").use { c ->
+            while (c.moveToNext()) indexNames += c.getString(0)
+        }
+        assertTrue(indexNames.contains("index_playlist_steps_playlistId"))
+        assertTrue(indexNames.contains("index_playlist_steps_routeId"))
+        assertTrue(indexNames.contains("index_schedules_playlistId"))
+
+        helper.close()
+        ctx.deleteDatabase(dbName)
+    }
 }

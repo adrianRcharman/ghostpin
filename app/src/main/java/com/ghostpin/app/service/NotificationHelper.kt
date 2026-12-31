@@ -64,10 +64,10 @@ object NotificationHelper {
 
         val apiChannel = NotificationChannel(
             CHANNEL_LOCAL_API,
-            "Local API Server",
+            context.getString(R.string.notification_channel_local_api),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Embedded HTTP & WebSocket remote control server"
+            description = context.getString(R.string.notification_channel_local_api_desc)
             setShowBadge(false)
         }
 
@@ -92,8 +92,8 @@ object NotificationHelper {
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_SPOOF)
             .setSmallIcon(R.drawable.ic_tile_ghostpin)
-            .setContentTitle("Tap to resume GhostPin")
-            .setContentText("Background start blocked for $label")
+            .setContentTitle(context.getString(R.string.notif_resume_title))
+            .setContentText(context.getString(R.string.notif_resume_text, label))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(openIntent)
@@ -121,8 +121,8 @@ object NotificationHelper {
         if (discreetMode) {
             return NotificationCompat.Builder(context, CHANNEL_STEALTH)
                 .setSmallIcon(R.drawable.ic_stealth_sync)
-                .setContentTitle("System Sync Service")
-                .setContentText("Background synchronization active")
+                .setContentTitle(context.getString(R.string.notif_stealth_title))
+                .setContentText(context.getString(R.string.notif_stealth_text))
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setOngoing(true)
                 .setSilent(true)
@@ -155,21 +155,28 @@ object NotificationHelper {
         )
 
         val coords = snapshot.actualEmitted ?: snapshot.targetPin
-        val title = when (snapshot.status) {
-            SpoofStatus.ROUTE_PLAYING -> "GhostPin • Route Playing"
-            SpoofStatus.ROUTE_PAUSED -> "GhostPin • Route Paused"
-            SpoofStatus.PAUSED -> "GhostPin • Paused"
-            else -> if (snapshot.pinName.isNotBlank()) "GhostPin • ${snapshot.pinName}" else "GhostPin Active"
+        val playlistActive = snapshot.activePlaylistStepCount > 0 && snapshot.activePlaylistName.isNotBlank()
+        val title = when {
+            playlistActive -> "${snapshot.activePlaylistName} (${snapshot.activePlaylistStepIndex}/${snapshot.activePlaylistStepCount})"
+            snapshot.status == SpoofStatus.ROUTE_PLAYING -> context.getString(R.string.notif_route_playing)
+            snapshot.status == SpoofStatus.ROUTE_PAUSED -> context.getString(R.string.notif_route_paused)
+            snapshot.status == SpoofStatus.PAUSED -> context.getString(R.string.notif_paused)
+            else -> if (snapshot.pinName.isNotBlank()) "GhostPin • ${snapshot.pinName}" else context.getString(R.string.notif_active)
         }
 
         val speedDisplay = speedUnit.fromKmh(snapshot.speedMps * 3.6)
-        val coordsText = coords?.let { CoordinateParser.formatDecimal(it, 5) } ?: "Waiting for fix..."
+        val coordsText = coords?.let { CoordinateParser.formatDecimal(it, 5) } ?: context.getString(R.string.notif_waiting_fix)
         val cooldownText = if (snapshot.cooldownRemainingSeconds > 0) {
             " • CD ${GeoMath.formatDuration(snapshot.cooldownRemainingSeconds)}"
         } else {
             ""
         }
-        val contentText = "$coordsText • ${String.format(Locale.US, "%.1f", speedDisplay)} ${speedUnit.suffix}$cooldownText"
+        val playlistPrefix = if (playlistActive && snapshot.activePlaylistStepLabel.isNotBlank()) {
+            "${snapshot.activePlaylistStepLabel} • "
+        } else {
+            ""
+        }
+        val contentText = "$playlistPrefix$coordsText • ${String.format(Locale.US, "%.1f", speedDisplay)} ${speedUnit.suffix}$cooldownText"
 
         return NotificationCompat.Builder(context, CHANNEL_SPOOF)
             .setSmallIcon(R.drawable.ic_tile_ghostpin)
@@ -182,10 +189,10 @@ object NotificationHelper {
             .setContentIntent(openIntent)
             .addAction(
                 0,
-                if (isPaused) "Resume" else "Pause",
+                context.getString(if (isPaused) R.string.action_resume else R.string.action_pause),
                 toggleActionIntent
             )
-            .addAction(0, "Kill Stop", stopIntent)
+            .addAction(0, context.getString(R.string.notif_kill_stop), stopIntent)
             .build()
     }
 }

@@ -214,4 +214,42 @@ class ViewModelsTest {
         assertFalse(report.contains("SUPER_SECRET_TOKEN"))
         assertFalse(report.contains("MY_KEY_999"))
     }
+
+    @Test
+    fun mapViewModel_dragPushesSingleUndoSnapshotAndSegmentInsertUndoesCleanly() = runTest(testDispatcher) {
+        val vm = createMapViewModel()
+        vm.setSnapToRoads(false)
+        advanceUntilIdle()
+
+        vm.addWaypoint(GeoPoint(37.7700, -122.4200))
+        vm.addWaypoint(GeoPoint(37.7700, -122.4100))
+        advanceUntilIdle()
+        val undoBeforeInsert = vm.uiState.value.undoStack.size
+
+        // Insert mid-segment
+        vm.insertWaypointAt(1, GeoPoint(37.7705, -122.4150))
+        assertEquals(3, vm.uiState.value.waypoints.size)
+        assertEquals(undoBeforeInsert + 1, vm.uiState.value.undoStack.size)
+
+        vm.undoWaypoint()
+        assertEquals(2, vm.uiState.value.waypoints.size)
+        vm.redoWaypoint()
+        assertEquals(3, vm.uiState.value.waypoints.size)
+
+        // Multi-frame drag pushes exactly ONE undo snapshot on endWaypointDrag
+        val undoBeforeDrag = vm.uiState.value.undoStack.size
+        vm.beginWaypointDrag(1)
+        vm.updateWaypointDrag(1, GeoPoint(37.7710, -122.4150))
+        vm.updateWaypointDrag(1, GeoPoint(37.7720, -122.4150))
+        vm.updateWaypointDrag(1, GeoPoint(37.7730, -122.4150))
+        assertEquals(undoBeforeDrag, vm.uiState.value.undoStack.size)
+        vm.endWaypointDrag()
+        assertEquals(undoBeforeDrag + 1, vm.uiState.value.undoStack.size)
+        assertEquals(37.7730, vm.uiState.value.waypoints[1].lat, 1e-6)
+
+        vm.undoWaypoint()
+        assertEquals(37.7705, vm.uiState.value.waypoints[1].lat, 1e-6)
+        vm.redoWaypoint()
+        assertEquals(37.7730, vm.uiState.value.waypoints[1].lat, 1e-6)
+    }
 }

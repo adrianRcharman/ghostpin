@@ -61,10 +61,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostpin.app.R
 import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.data.db.FolderEntity
 import com.ghostpin.app.domain.math.CoordinateParser
@@ -148,8 +150,8 @@ fun BookmarksScreen(
 
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         TabRow(selectedTabIndex = selectedTab) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Favorites (${favorites.size})") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("History (${history.size})") })
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.bookmarks_tab_favorites, favorites.size)) })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.bookmarks_tab_history, history.size)) })
         }
 
         if (selectedTab == 0) {
@@ -165,7 +167,7 @@ fun BookmarksScreen(
                     OutlinedTextField(
                         value = search,
                         onValueChange = { search = it },
-                        placeholder = { Text("Search name, tag, notes...") },
+                        placeholder = { Text(stringResource(R.string.bookmarks_search_hint)) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -204,7 +206,7 @@ fun BookmarksScreen(
                     FilterChip(
                         selected = selectedFolderId == null,
                         onClick = { selectedFolderId = null },
-                        label = { Text("All") }
+                        label = { Text(stringResource(R.string.bookmarks_filter_all)) }
                     )
                     folders.forEach { folder ->
                         FilterChip(
@@ -258,7 +260,7 @@ fun BookmarksScreen(
                 if (filtered.isEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "No matching favorites. Tap the bookmark button on the Map screen to save spots.",
+                            stringResource(R.string.bookmarks_empty),
                             modifier = Modifier.padding(16.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -327,11 +329,11 @@ fun BookmarksScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Location & Route History", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.bookmarks_history_title), style = MaterialTheme.typography.titleMedium)
                     OutlinedButton(onClick = viewModel::clearHistory) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Clear")
+                        Text(stringResource(R.string.action_clear))
                     }
                 }
 
@@ -371,12 +373,12 @@ fun BookmarksScreen(
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
-            title = { Text("New Folder") },
+            title = { Text(stringResource(R.string.bookmarks_new_folder)) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Folder Name") },
+                    label = { Text(stringResource(R.string.bookmarks_folder_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -385,9 +387,9 @@ fun BookmarksScreen(
                 Button(onClick = {
                     viewModel.createFolder(name)
                     showNewFolderDialog = false
-                }) { Text("Create") }
+                }) { Text(stringResource(R.string.action_create)) }
             },
-            dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showNewFolderDialog = false }) { Text(stringResource(R.string.action_cancel)) } }
         )
     }
 
@@ -395,12 +397,12 @@ fun BookmarksScreen(
         var newName by remember(folder.id) { mutableStateOf(folder.name) }
         AlertDialog(
             onDismissRequest = { editingFolder = null },
-            title = { Text("Manage Folder") },
+            title = { Text(stringResource(R.string.bookmarks_manage_folder)) },
             text = {
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    label = { Text("Folder Name") },
+                    label = { Text(stringResource(R.string.bookmarks_folder_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -409,7 +411,7 @@ fun BookmarksScreen(
                 Button(onClick = {
                     viewModel.renameFolder(folder, newName)
                     editingFolder = null
-                }) { Text("Rename") }
+                }) { Text(stringResource(R.string.action_rename)) }
             },
             dismissButton = {
                 Row {
@@ -417,8 +419,8 @@ fun BookmarksScreen(
                         viewModel.deleteFolder(folder)
                         if (selectedFolderId == folder.id) selectedFolderId = null
                         editingFolder = null
-                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { editingFolder = null }) { Text("Cancel") }
+                    }) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { editingFolder = null }) { Text(stringResource(R.string.action_cancel)) }
                 }
             }
         )
@@ -436,7 +438,7 @@ fun BookmarksScreen(
 
         AlertDialog(
             onDismissRequest = { editingFavorite = null },
-            title = { Text("Edit Favorite") },
+            title = { Text(stringResource(R.string.bookmarks_edit_favorite)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -128,6 +128,13 @@ class NominatimClient(
                         String.format(Locale.US, "%.4f, %.4f", lat, lng)
                     }
                     val addr = obj.optJSONObject("address")
+                    val road = addr?.optString("road")
+                        ?.ifBlank { addr.optString("pedestrian") }
+                        .orEmpty()
+                    val hood = addr?.optString("neighbourhood")
+                        ?.ifBlank { addr.optString("suburb") }
+                        ?.ifBlank { addr.optString("quarter") }
+                        .orEmpty()
                     val city = addr?.optString("city")
                         ?.ifBlank { addr.optString("town") }
                         ?.ifBlank { addr.optString("village") }
@@ -135,7 +142,10 @@ class NominatimClient(
                         .orEmpty()
                     val countryName = addr?.optString("country").orEmpty()
                     val countryCode = addr?.optString("country_code")?.uppercase(Locale.US).orEmpty()
-                    val shortName = listOf(city, countryCode).filter { it.isNotBlank() }.joinToString(", ")
+                    val shortName = listOf(road, hood, city, countryCode)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(", ")
                         .ifBlank { display.substringBefore(",") }
                     SearchPlace(
                         displayName = display,

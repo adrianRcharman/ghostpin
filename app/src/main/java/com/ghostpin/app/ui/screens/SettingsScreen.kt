@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +61,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ghostpin.app.R
 import com.ghostpin.app.data.backup.BackupCrypto
 import com.ghostpin.app.data.backup.BackupExportOptions
 import com.ghostpin.app.data.backup.BackupImportOptions
@@ -173,8 +175,12 @@ fun SettingsScreen(
         scope.launch {
             val savedPath = withContext(Dispatchers.IO) {
                 runCatching {
-                    val isMbTiles = uri.lastPathSegment.orEmpty().lowercase(Locale.US).endsWith(".mbtiles")
-                    val ext = if (isMbTiles) "mbtiles" else "json"
+                    val lower = uri.lastPathSegment.orEmpty().lowercase(Locale.US)
+                    val ext = when {
+                        lower.endsWith(".pmtiles") -> "pmtiles"
+                        lower.endsWith(".mbtiles") -> "mbtiles"
+                        else -> "json"
+                    }
                     val dir = File(context.filesDir, "styles").apply { mkdirs() }
                     val out = File(dir, "custom_style.$ext")
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -201,12 +207,12 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Settings & Readiness", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         // 1. System Readiness & Stability (#33)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("System Readiness & Stability", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_readiness_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
                 ReadinessRow("Mock Location App Selected", readiness.hasMockLocationSelected) {
                     runCatching { context.startActivity(MockLocationChecker.developerOptionsIntent()) }
@@ -237,12 +243,12 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.BatteryChargingFull, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Anti-Doze", fontSize = 11.sp)
+                        Text(stringResource(R.string.settings_anti_doze), fontSize = 11.sp)
                     }
                     OutlinedButton(onClick = onOpenDiagnostics, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.HealthAndSafety, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Diagnostics", fontSize = 11.sp)
+                        Text(stringResource(R.string.settings_diagnostics), fontSize = 11.sp)
                     }
                 }
 
@@ -258,7 +264,7 @@ fun SettingsScreen(
         // 2. Realism, Physics & Polling (#33)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Realism, Physics & Polling", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_realism_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
                 Text("Update Rate (Polling): ${pollingSlider.toLong()} ms", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -350,7 +356,7 @@ fun SettingsScreen(
         // 3. Joystick Overlay (#33)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Floating Joystick Overlay", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_joystick_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     JoystickMode.entries.forEach { mode ->
                         FilterChip(
@@ -384,6 +390,15 @@ fun SettingsScreen(
                     onValueChangeFinished = { viewModel.updateSettings { it.copy(joystickIdleOpacity = joyIdleOp) } },
                     valueRange = 0.15f..0.9f
                 )
+                SettingSwitchRow(stringResource(R.string.settings_joystick_haptics_title), stringResource(R.string.settings_joystick_haptics_desc), settings.joystickHapticsEnabled) { v ->
+                    viewModel.updateSettings { it.copy(joystickHapticsEnabled = v) }
+                }
+                SettingSwitchRow(stringResource(R.string.settings_hud_place_title), stringResource(R.string.settings_hud_place_desc), settings.hudShowPlaceName) { v ->
+                    viewModel.updateSettings { it.copy(hudShowPlaceName = v) }
+                }
+                SettingSwitchRow(stringResource(R.string.settings_hud_stats_title), stringResource(R.string.settings_hud_stats_desc), settings.hudShowSessionStats) { v ->
+                    viewModel.updateSettings { it.copy(hudShowSessionStats = v) }
+                }
             }
         }
 
@@ -391,11 +406,11 @@ fun SettingsScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Use-Case Profiles (${profiles.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_profiles_title, profiles.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedButton(onClick = { showSaveProfileDialog = true }) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Save Current", fontSize = 11.sp)
+                        Text(stringResource(R.string.settings_save_current), fontSize = 11.sp)
                     }
                 }
                 profiles.forEach { p ->
@@ -418,7 +433,7 @@ fun SettingsScreen(
         // 5. Safety, Cooldown & Stealth (#56)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Safety, Cooldown & Stealth", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_safety_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 SettingSwitchRow("Discreet / Stealth Notification", "Disguises as 'System Sync Service' (no action buttons)", settings.discreetNotification) { v ->
                     viewModel.updateSettings { it.copy(discreetNotification = v) }
                 }
@@ -450,7 +465,7 @@ fun SettingsScreen(
         // 6. Advanced Self-Hosted Endpoints & Local Map Sources (#51)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Advanced Endpoints & Local Maps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_endpoints_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 EndpointRow("OSRM Routing URL", osrmUrlText, { osrmUrlText = it }) {
                     viewModel.updateSettings { it.copy(customOsrmUrl = osrmUrlText) }
                     viewModel.testEndpoint("OSRM", osrmUrlText)
@@ -466,12 +481,12 @@ fun SettingsScreen(
                     viewModel.updateSettings { it.copy(customElevationUrl = elevUrlText) }
                     viewModel.testEndpoint("Elevation", elevUrlText)
                 }
-                EndpointRow("Custom MapLibre Style / MBTiles", mapStyleText, { mapStyleText = it }) {
+                EndpointRow("Custom MapLibre Style / MBTiles / PMTiles", mapStyleText, { mapStyleText = it }) {
                     viewModel.updateSettings { it.copy(customMapStyleUri = mapStyleText) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { importStyleLauncher.launch(arrayOf("*/*")) }) {
-                        Text("Import .json / .mbtiles")
+                        Text("Import .json / .mbtiles / .pmtiles")
                     }
                     if (mapStyleText.isNotBlank()) {
                         TextButton(onClick = {
@@ -486,7 +501,7 @@ fun SettingsScreen(
         // 7. Appearance, Language, Units & Encrypted Backup (#58, #62)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Appearance, Language & Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_appearance_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -496,10 +511,10 @@ fun SettingsScreen(
                         )
                     }
                 }
-                SettingSwitchRow("Material You Dynamic Color", "Use Android 12+ wallpaper accent colors", settings.dynamicColor) { v ->
+                SettingSwitchRow(stringResource(R.string.settings_dynamic_color_title), stringResource(R.string.settings_dynamic_color_desc), settings.dynamicColor) { v ->
                     viewModel.updateSettings { it.copy(dynamicColor = v) }
                 }
-                Text("Language", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.labelMedium)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("" to "System", "en" to "English", "es" to "Español", "de" to "Deutsch", "fr" to "Français", "ja" to "日本語").forEach { (tag, label) ->
                         FilterChip(
@@ -528,12 +543,12 @@ fun SettingsScreen(
                     Button(onClick = { showExportDialog = true }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Export Backup")
+                        Text(stringResource(R.string.settings_export_backup))
                     }
                     OutlinedButton(onClick = { importBackupLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.Upload, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Restore Backup")
+                        Text(stringResource(R.string.settings_restore_backup))
                     }
                 }
             }

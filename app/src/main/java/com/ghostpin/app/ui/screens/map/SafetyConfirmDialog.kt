@@ -12,8 +12,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.TravelTimeEstimate
 import com.ghostpin.app.ui.viewmodel.PendingSafetyTeleport
@@ -27,16 +29,16 @@ fun SafetyConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Confirm Large Jump / Cooldown") },
+        title = { Text(stringResource(R.string.map_safety_jump_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Destination: ${pending.label}", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.map_safety_destination, pending.label), fontWeight = FontWeight.SemiBold)
                 if (pending.distanceMeters > 0.0) {
-                    Text("Jump distance: ${GeoMath.formatDistance(pending.distanceMeters)}")
+                    Text(stringResource(R.string.map_safety_distance, GeoMath.formatDistance(pending.distanceMeters)))
                 }
                 if (pending.cooldownRemainingSeconds > 0L) {
                     Text(
-                        "Active cooldown remaining: ${GeoMath.formatDuration(pending.cooldownRemainingSeconds)}",
+                        stringResource(R.string.map_safety_cooldown, GeoMath.formatDuration(pending.cooldownRemainingSeconds)),
                         color = Color(0xFFFBBF24),
                         fontWeight = FontWeight.Bold
                     )
@@ -49,10 +51,10 @@ fun SafetyConfirmDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Teleport Anyway") }
+            Button(onClick = onConfirm) { Text(stringResource(R.string.action_teleport_anyway)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }

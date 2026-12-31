@@ -3,6 +3,8 @@ package com.ghostpin.app.domain.ports
 import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.data.db.FolderEntity
 import com.ghostpin.app.data.db.HistoryEntity
+import com.ghostpin.app.data.db.PlaylistEntity
+import com.ghostpin.app.data.db.PlaylistStepEntity
 import com.ghostpin.app.data.db.ProfileEntity
 import com.ghostpin.app.data.db.SavedRouteEntity
 import com.ghostpin.app.data.db.ScheduleEntity
@@ -75,4 +77,18 @@ interface SettingsStore {
     suspend fun update(transform: (AppSettings) -> AppSettings)
     suspend fun applyUseCasePreset(preset: UseCasePreset)
     suspend fun applyProfile(profile: ProfileEntity)
+}
+
+data class PlaylistWithSteps(
+    val playlist: PlaylistEntity,
+    val steps: List<PlaylistStepEntity>
+)
+
+interface PlaylistsRepository {
+    fun observeAllWithSteps(): Flow<List<PlaylistWithSteps>>
+    suspend fun getAll(): List<PlaylistEntity>
+    suspend fun getAllSteps(): List<PlaylistStepEntity>
+    suspend fun getWithSteps(playlistId: Long): PlaylistWithSteps?
+    suspend fun saveWithSteps(playlist: PlaylistEntity, steps: List<PlaylistStepEntity>): Long
+    suspend fun deleteAndUnlinkSchedules(playlist: PlaylistEntity)
 }

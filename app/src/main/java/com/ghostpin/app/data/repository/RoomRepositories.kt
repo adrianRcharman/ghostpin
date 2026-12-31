@@ -6,6 +6,8 @@ import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.data.db.FolderEntity
 import com.ghostpin.app.data.db.GhostPinDatabase
 import com.ghostpin.app.data.db.HistoryEntity
+import com.ghostpin.app.data.db.PlaylistEntity
+import com.ghostpin.app.data.db.PlaylistStepEntity
 import com.ghostpin.app.data.db.ProfileEntity
 import com.ghostpin.app.data.db.SavedRouteEntity
 import com.ghostpin.app.data.db.ScheduleEntity
@@ -14,10 +16,13 @@ import com.ghostpin.app.domain.model.RoutePoint
 import com.ghostpin.app.domain.ports.FavoritesRepository
 import com.ghostpin.app.domain.ports.FoldersRepository
 import com.ghostpin.app.domain.ports.HistoryRepository
+import com.ghostpin.app.domain.ports.PlaylistWithSteps
+import com.ghostpin.app.domain.ports.PlaylistsRepository
 import com.ghostpin.app.domain.ports.ProfilesRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.SchedulesRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -59,6 +64,7 @@ class RoomRoutesRepository(private val database: GhostPinDatabase) : RoutesRepos
     override suspend fun deleteAndUnlinkSchedules(route: SavedRouteEntity) {
         database.withTransaction {
             database.scheduleDao().clearRouteAndDisable(route.id)
+            database.playlistDao().clearRouteFromSteps(route.id)
             database.savedRouteDao().delete(route)
         }
     }
@@ -140,5 +146,56 @@ class RoomProfilesRepository(private val database: GhostPinDatabase) : ProfilesR
         DatabaseMigrations.builtInProfileEntities()
             .filter { it.name.lowercase() !in existingNames }
             .forEach { database.profileDao().insert(it) }
+    }
+}
+
+class RoomPlaylistsRepository(private val database: GhostPinDatabase) : PlaylistsRepository {
+    override fun observeAllWithSteps(): Flow<List<PlaylistWithSteps>> =
+        combine(
+            database.playlistDao().observeAll(),
+            database.playlistDao().observeAllSteps()
+        ) { playlists, steps ->
+            val grouped = steps.groupBy { it.playlistId }
+            playlists.map { pl ->
+                PlaylistWithSteps(
+                    playlist = pl,
+                    steps = grouped[pl.id].orEmpty().sortedBy { it.stepOrder }
+                )
+            }
+        }
+
+    override suspend fun getAll(): List<PlaylistEntity> = database.playlistDao().getAll()
+
+    override suspend fun getAllSteps(): List<PlaylistStepEntity> = database.playlistDao().getAllSteps()
+
+    override suspend fun getWithSteps(playlistId: Long): PlaylistWithSteps? {
+        val pl = database.playlistDao().getById(playlistId) ?: return null
+        val steps = database.playlistDao().getStepsForPlaylist(playlistId)
+        return PlaylistWithSteps(pl, steps)
+    }
+
+    override suspend fun saveWithSteps(playlist: PlaylistEntity, steps: List<PlaylistStepEntity>): Long =
+        database.withTransaction {
+            val id = if (playlist.id > 0L) {
+                database.playlistDao().update(playlist)
+                playlist.id
+            } else {
+                database.playlistDao().insert(playlist)
+            }
+            database.playlistDao().deleteStepsForPlaylist(id)
+            val normalized = steps.mapIndexed { idx, step ->
+                step.copy(id = 0L, playlistId = id, stepOrder = idx)
+            }
+            if (normalized.isNotEmpty()) {
+                database.playlistDao().insertSteps(normalized)
+            }
+            id
+        }
+
+    override suspend fun deleteAndUnlinkSchedules(playlist: PlaylistEntity) {
+        database.withTransaction {
+            database.scheduleDao().clearPlaylistAndDisable(playlist.id)
+            database.playlistDao().delete(playlist)
+        }
     }
 }
