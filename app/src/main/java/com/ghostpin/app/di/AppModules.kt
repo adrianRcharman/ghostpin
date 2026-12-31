@@ -1,0 +1,95 @@
+package com.ghostpin.app.di
+
+import com.ghostpin.app.automation.LocalApiServer
+import com.ghostpin.app.automation.ScheduleManager
+import com.ghostpin.app.data.backup.BackupManager
+import com.ghostpin.app.data.db.GhostPinDatabase
+import com.ghostpin.app.data.prefs.SettingsRepository
+import com.ghostpin.app.data.remote.ElevationClient
+import com.ghostpin.app.data.remote.IpLocationChecker
+import com.ghostpin.app.data.remote.MapsRedirectResolver
+import com.ghostpin.app.data.remote.NominatimClient
+import com.ghostpin.app.data.remote.OsrmRoutingClient
+import com.ghostpin.app.data.repository.RoomFavoritesRepository
+import com.ghostpin.app.data.repository.RoomFoldersRepository
+import com.ghostpin.app.data.repository.RoomHistoryRepository
+import com.ghostpin.app.data.repository.RoomProfilesRepository
+import com.ghostpin.app.data.repository.RoomRoutesRepository
+import com.ghostpin.app.data.repository.RoomSchedulesRepository
+import com.ghostpin.app.domain.ports.FavoritesRepository
+import com.ghostpin.app.domain.ports.FoldersRepository
+import com.ghostpin.app.domain.ports.HistoryRepository
+import com.ghostpin.app.domain.ports.ProfilesRepository
+import com.ghostpin.app.domain.ports.RoutesRepository
+import com.ghostpin.app.domain.ports.SchedulesRepository
+import com.ghostpin.app.domain.ports.SettingsStore
+import com.ghostpin.app.engine.OfflineMapManager
+import com.ghostpin.app.engine.RealGpsRecorder
+import com.ghostpin.app.service.SpoofingCommandDispatcher
+import okhttp3.OkHttpClient
+import org.koin.android.ext.koin.androidContext
+import org.koin.dsl.module
+import java.util.concurrent.TimeUnit
+
+val databaseModule = module {
+    single { GhostPinDatabase.getInstance(androidContext()) }
+    single { get<GhostPinDatabase>().folderDao() }
+    single { get<GhostPinDatabase>().favoriteDao() }
+    single { get<GhostPinDatabase>().historyDao() }
+    single { get<GhostPinDatabase>().savedRouteDao() }
+    single { get<GhostPinDatabase>().scheduleDao() }
+    single { get<GhostPinDatabase>().profileDao() }
+
+    single { SettingsRepository(androidContext()) }
+    single<SettingsStore> { get<SettingsRepository>() }
+
+    single<FoldersRepository> { RoomFoldersRepository(get()) }
+    single<FavoritesRepository> { RoomFavoritesRepository(get()) }
+    single<RoutesRepository> { RoomRoutesRepository(get()) }
+    single<SchedulesRepository> { RoomSchedulesRepository(get()) }
+    single<HistoryRepository> { RoomHistoryRepository(get()) }
+    single<ProfilesRepository> { RoomProfilesRepository(get()) }
+
+    single { BackupManager(get(), get(), get()) }
+}
+
+val networkModule = module {
+    single {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", "GhostPin-Android/1.0 (+https://github.com/adrianRcharman/ghostpin)")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+    }
+
+    single { NominatimClient(get()) }
+    single { ElevationClient(get()) }
+    single { OsrmRoutingClient(get()) }
+    single { IpLocationChecker(get(), get()) }
+    single { MapsRedirectResolver() }
+}
+
+val engineModule = module {
+    single { OfflineMapManager(androidContext()) }
+    single { RealGpsRecorder(androidContext()) }
+    single { SpoofingCommandDispatcher(androidContext(), get(), get(), get()) }
+}
+
+val automationModule = module {
+    single { ScheduleManager(androidContext()) }
+    single { LocalApiServer(androidContext(), get()) }
+}
+
+val appModules = listOf(
+    databaseModule,
+    networkModule,
+    engineModule,
+    automationModule
+)

@@ -67,6 +67,9 @@ interface HistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: HistoryEntity): Long
 
+    @Query("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY timestamp DESC LIMIT :keep)")
+    suspend fun trimToLimit(keep: Int = 500)
+
     @Delete
     suspend fun delete(item: HistoryEntity)
 
@@ -112,6 +115,9 @@ interface ScheduleDao {
     @Query("SELECT * FROM schedules WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ScheduleEntity?
 
+    @Query("UPDATE schedules SET routeId = NULL, enabled = 0 WHERE routeId = :routeId")
+    suspend fun clearRouteAndDisable(routeId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(schedule: ScheduleEntity): Long
 
@@ -122,5 +128,32 @@ interface ScheduleDao {
     suspend fun delete(schedule: ScheduleEntity)
 
     @Query("DELETE FROM schedules")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ProfileDao {
+    @Query("SELECT * FROM profiles ORDER BY isBuiltIn DESC, name ASC")
+    fun observeAll(): Flow<List<ProfileEntity>>
+
+    @Query("SELECT * FROM profiles ORDER BY isBuiltIn DESC, name ASC")
+    suspend fun getAll(): List<ProfileEntity>
+
+    @Query("SELECT * FROM profiles WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ProfileEntity?
+
+    @Query("SELECT * FROM profiles WHERE name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun getByName(name: String): ProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(profile: ProfileEntity): Long
+
+    @Update
+    suspend fun update(profile: ProfileEntity)
+
+    @Delete
+    suspend fun delete(profile: ProfileEntity)
+
+    @Query("DELETE FROM profiles")
     suspend fun deleteAll()
 }

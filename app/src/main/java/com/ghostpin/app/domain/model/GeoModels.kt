@@ -68,7 +68,8 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
-    OLED_BLACK("OLED True Black")
+    OLED_BLACK("OLED True Black"),
+    HIGH_CONTRAST("High Contrast")
 }
 
 enum class UseCasePreset(
@@ -157,7 +158,9 @@ data class RoutePoint(
     val lng: Double,
     val alt: Double = 0.0,
     val pauseSeconds: Double = 0.0,
-    val name: String = ""
+    val name: String = "",
+    val timestampEpochMs: Long? = null,
+    val speedKmhOverride: Double? = null
 ) {
     fun toGeoPoint(): GeoPoint = GeoPoint(lat, lng, alt)
 }
@@ -252,9 +255,29 @@ data class OfflineDownloadProgress(
 
 data class ReadinessState(
     val hasLocationPermission: Boolean = false,
+    val hasBackgroundLocationPermission: Boolean = false,
     val hasMockLocationSelected: Boolean = false,
     val hasNotificationPermission: Boolean = true,
     val hasOverlayPermission: Boolean = false,
     val hasBatteryExemption: Boolean = false,
     val canScheduleExactAlarms: Boolean = true
+)
+
+data class ProviderHealth(
+    val name: String,
+    val active: Boolean = false,
+    val lastSuccessMs: Long = 0L,
+    val lastLatencyMs: Long = 0L,
+    val successCount: Long = 0L,
+    val failureCount: Long = 0L,
+    val lastError: String? = null
+)
+
+data class ProviderDiagnosticsSnapshot(
+    val providers: List<ProviderHealth> = emptyList(),
+    val fusedMockActive: Boolean = false,
+    val lastFixTimeMs: Long = 0L,
+    val lastTickLatencyMs: Long = 0L,
+    val droppedTicks: Long = 0L,
+    val updatedAtMs: Long = 0L
 )

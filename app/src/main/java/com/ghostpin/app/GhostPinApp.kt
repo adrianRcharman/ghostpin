@@ -11,55 +11,41 @@ import com.ghostpin.app.data.remote.IpLocationChecker
 import com.ghostpin.app.data.remote.MapsRedirectResolver
 import com.ghostpin.app.data.remote.NominatimClient
 import com.ghostpin.app.data.remote.OsrmRoutingClient
+import com.ghostpin.app.di.appModules
 import com.ghostpin.app.engine.OfflineMapManager
 import com.ghostpin.app.engine.RealGpsRecorder
 import com.ghostpin.app.service.NotificationHelper
+import org.koin.android.ext.android.get
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.startKoin
 import org.maplibre.android.MapLibre
 
 class GhostPinApp : Application() {
 
-    lateinit var database: GhostPinDatabase
-        private set
-    lateinit var settingsRepository: SettingsRepository
-        private set
-    lateinit var backupManager: BackupManager
-        private set
-    lateinit var nominatimClient: NominatimClient
-        private set
-    lateinit var mapsRedirectResolver: MapsRedirectResolver
-        private set
-    lateinit var elevationClient: ElevationClient
-        private set
-    lateinit var osrmRoutingClient: OsrmRoutingClient
-        private set
-    lateinit var ipLocationChecker: IpLocationChecker
-        private set
-    lateinit var offlineMapManager: OfflineMapManager
-        private set
-    lateinit var gpsRecorder: RealGpsRecorder
-        private set
-    lateinit var scheduleManager: ScheduleManager
-        private set
-    lateinit var localApiServer: LocalApiServer
-        private set
+    val database: GhostPinDatabase get() = get()
+    val settingsRepository: SettingsRepository get() = get()
+    val backupManager: BackupManager get() = get()
+    val nominatimClient: NominatimClient get() = get()
+    val mapsRedirectResolver: MapsRedirectResolver get() = get()
+    val elevationClient: ElevationClient get() = get()
+    val osrmRoutingClient: OsrmRoutingClient get() = get()
+    val ipLocationChecker: IpLocationChecker get() = get()
+    val offlineMapManager: OfflineMapManager get() = get()
+    val gpsRecorder: RealGpsRecorder get() = get()
+    val scheduleManager: ScheduleManager get() = get()
+    val localApiServer: LocalApiServer get() = get()
 
     override fun onCreate() {
         super.onCreate()
+        if (GlobalContext.getOrNull() == null) {
+            startKoin {
+                androidContext(this@GhostPinApp)
+                modules(appModules)
+            }
+        }
         // Must be called before any MapView is created
         MapLibre.getInstance(this)
         NotificationHelper.ensureChannels(this)
-
-        database = GhostPinDatabase.getInstance(this)
-        settingsRepository = SettingsRepository(this)
-        backupManager = BackupManager(database, settingsRepository)
-        nominatimClient = NominatimClient()
-        mapsRedirectResolver = MapsRedirectResolver()
-        elevationClient = ElevationClient()
-        osrmRoutingClient = OsrmRoutingClient()
-        ipLocationChecker = IpLocationChecker(nominatimClient)
-        offlineMapManager = OfflineMapManager(this)
-        gpsRecorder = RealGpsRecorder(this)
-        scheduleManager = ScheduleManager(this)
-        localApiServer = LocalApiServer(this, database)
     }
 }

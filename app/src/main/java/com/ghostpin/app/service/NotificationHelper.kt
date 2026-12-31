@@ -19,7 +19,10 @@ object NotificationHelper {
 
     const val CHANNEL_SPOOF = "ghostpin_spoof_active"
     const val CHANNEL_STEALTH = "ghostpin_system_sync"
+    const val CHANNEL_RECORDER = "ghostpin_gps_recorder"
     const val NOTIFICATION_ID_SPOOF = 1001
+    const val NOTIFICATION_ID_RECORDER = 1002
+    const val NOTIFICATION_ID_RESUME_PROMPT = 1003
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -45,8 +48,43 @@ object NotificationHelper {
             lockscreenVisibility = Notification.VISIBILITY_SECRET
         }
 
+        val recorderChannel = NotificationChannel(
+            CHANNEL_RECORDER,
+            context.getString(R.string.notification_channel_recorder),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = context.getString(R.string.notification_channel_recorder_desc)
+            setShowBadge(false)
+        }
+
         nm.createNotificationChannel(spoofChannel)
         nm.createNotificationChannel(stealthChannel)
+        nm.createNotificationChannel(recorderChannel)
+    }
+
+    fun showResumeFallbackNotification(context: Context, label: String, lat: Double, lng: Double) {
+        ensureChannels(context)
+        val openIntent = PendingIntent.getActivity(
+            context,
+            301,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("resume_lat", lat)
+                putExtra("resume_lng", lng)
+                putExtra("resume_name", label)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(context, CHANNEL_SPOOF)
+            .setSmallIcon(R.drawable.ic_tile_ghostpin)
+            .setContentTitle("Tap to resume GhostPin")
+            .setContentText("Background start blocked for $label")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openIntent)
+            .build()
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { nm.notify(NOTIFICATION_ID_RESUME_PROMPT, notif) }
     }
 
     fun buildSpoofNotification(

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -11,9 +12,10 @@ import androidx.room.RoomDatabase
         FavoriteEntity::class,
         HistoryEntity::class,
         SavedRouteEntity::class,
-        ScheduleEntity::class
+        ScheduleEntity::class,
+        ProfileEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class GhostPinDatabase : RoomDatabase() {
@@ -22,6 +24,7 @@ abstract class GhostPinDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun savedRouteDao(): SavedRouteDao
     abstract fun scheduleDao(): ScheduleDao
+    abstract fun profileDao(): ProfileDao
 
     companion object {
         @Volatile
@@ -33,7 +36,14 @@ abstract class GhostPinDatabase : RoomDatabase() {
                     context.applicationContext,
                     GhostPinDatabase::class.java,
                     "ghostpin.db"
-                ).fallbackToDestructiveMigration(true)
+                )
+                    .addMigrations(*DatabaseMigrations.ALL)
+                    .addCallback(object : Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            super.onCreate(db)
+                            DatabaseMigrations.seedDefaultProfiles(db)
+                        }
+                    })
                     .build()
                     .also { INSTANCE = it }
             }

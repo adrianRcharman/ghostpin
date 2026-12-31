@@ -1,6 +1,8 @@
 package com.ghostpin.app.data.db
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 
@@ -14,7 +16,18 @@ data class FolderEntity(
 )
 
 @Serializable
-@Entity(tableName = "favorites")
+@Entity(
+    tableName = "favorites",
+    foreignKeys = [
+        ForeignKey(
+            entity = FolderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["folderId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["folderId"])]
+)
 data class FavoriteEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
@@ -29,13 +42,16 @@ data class FavoriteEntity(
 )
 
 @Serializable
-@Entity(tableName = "history")
+@Entity(
+    tableName = "history",
+    indices = [Index(value = ["timestamp"])]
+)
 data class HistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
     val lat: Double,
     val lng: Double,
-    val type: String = "TELEPORT", // TELEPORT | ROUTE | RANDOM | SHARE | AUTOMATION | SCHEDULE
+    val type: String = "TELEPORT", // TELEPORT | ROUTE | RANDOM | SHARE | AUTOMATION | SCHEDULE | PATROL
     val distanceJumpedMeters: Double = 0.0,
     val timestamp: Long = System.currentTimeMillis()
 )
@@ -56,7 +72,21 @@ data class SavedRouteEntity(
 )
 
 @Serializable
-@Entity(tableName = "schedules")
+@Entity(
+    tableName = "schedules",
+    foreignKeys = [
+        ForeignKey(
+            entity = SavedRouteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["routeId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["routeId"]),
+        Index(value = ["enabled"])
+    ]
+)
 data class ScheduleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
@@ -69,4 +99,32 @@ data class ScheduleEntity(
     val targetName: String = "",
     val routeId: Long? = null,
     val enabled: Boolean = true
+)
+
+@Serializable
+@Entity(
+    tableName = "profiles",
+    indices = [Index(value = ["name"], unique = true)]
+)
+data class ProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val subtitle: String = "",
+    val pollingRateMs: Long = 1000L,
+    val jitterEnabled: Boolean = true,
+    val jitterMaxMeters: Double = 1.8,
+    val accuracyFluctuationEnabled: Boolean = true,
+    val accuracyMinMeters: Float = 3.0f,
+    val accuracyMaxMeters: Float = 12.0f,
+    val autoAltitudeEnabled: Boolean = true,
+    val manualAltitudeMeters: Double = 15.0,
+    val defaultSpeedKmh: Double = 5.0,
+    val turnSlowdownsEnabled: Boolean = true,
+    val stopPausesEnabled: Boolean = true,
+    val intersectionPauseSeconds: Double = 2.5,
+    val cooldownEnabled: Boolean = true,
+    val vpnMismatchCheckEnabled: Boolean = true,
+    val discreetNotification: Boolean = false,
+    val isBuiltIn: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
 )
