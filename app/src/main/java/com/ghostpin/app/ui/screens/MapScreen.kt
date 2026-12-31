@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.CoordinateParser
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.GeoPoint
@@ -471,7 +473,7 @@ fun MapScreen(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text(if (isActive) "Teleport" else "Start Spoof")
+                        Text(if (isActive) stringResource(R.string.action_teleport) else stringResource(R.string.action_start_spoof))
                     }
 
                     val activeTarget = telemetry.targetPin

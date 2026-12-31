@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -78,11 +79,11 @@ class MainActivity : AppCompatActivity() {
             val currentRoute = navBackStackEntry?.destination?.route
 
             val tabs = listOf(
-                NavDestination(ROUTE_MAP, "Map", Icons.Default.Map),
-                NavDestination(ROUTE_ROUTES, "Routes", Icons.AutoMirrored.Filled.AltRoute),
-                NavDestination(ROUTE_SAVED, "Saved", Icons.Default.Bookmarks),
-                NavDestination(ROUTE_AUTO, "Auto", Icons.Default.AutoAwesome),
-                NavDestination(ROUTE_SETTINGS, "Settings", Icons.Default.Settings)
+                NavDestination(ROUTE_MAP, stringResource(R.string.nav_map), Icons.Default.Map),
+                NavDestination(ROUTE_ROUTES, stringResource(R.string.nav_routes), Icons.AutoMirrored.Filled.AltRoute),
+                NavDestination(ROUTE_SAVED, stringResource(R.string.nav_saved), Icons.Default.Bookmarks),
+                NavDestination(ROUTE_AUTO, stringResource(R.string.nav_auto), Icons.Default.AutoAwesome),
+                NavDestination(ROUTE_SETTINGS, stringResource(R.string.nav_settings), Icons.Default.Settings)
             )
 
             val navigateToTab: (String) -> Unit = { route ->

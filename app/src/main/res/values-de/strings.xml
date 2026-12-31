@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GhostPin</string>
+    <string name="qs_tile_label">GhostPin</string>
+    <string name="widget_name">GhostPin 1-Tipp-Teleport</string>
+    <string name="widget_description">Sofort zu einem Favoriten teleportieren oder Spoofing umschalten</string>
+    <string name="widget_tap_to_teleport">Zum Teleportieren tippen</string>
+    <string name="multi_widget_name">GhostPin Multi-Pin &amp; Status</string>
+    <string name="multi_widget_description">Live-Status, Not-Aus und schnelle Favoriten</string>
+    <string name="notification_channel_spoof">Aktives Spoofing</string>
+    <string name="notification_channel_spoof_desc">Steuert aktive GPS-Simulation und Not-Aus</string>
+    <string name="notification_channel_stealth">System-Sync</string>
+    <string name="notification_channel_stealth_desc">Status der Hintergrund-Synchronisation</string>
+    <string name="notification_channel_recorder">GPS-Aufnahme</string>
+    <string name="notification_channel_recorder_desc">Status der echten GPS-Routenaufnahme</string>
+    <string name="nav_map">Karte</string>
+    <string name="nav_routes">Routen</string>
+    <string name="nav_saved">Gespeichert</string>
+    <string name="nav_auto">Auto</string>
+    <string name="nav_settings">Einstell.</string>
+    <string name="status_active">Aktiv</string>
+    <string name="status_off">Aus</string>
+    <string name="action_stop">Stopp</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Fortsetzen</string>
+    <string name="action_teleport">Teleport</string>
+    <string name="action_start_spoof">Starten</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_save">Speichern</string>
+    <string name="shortcut_kill_short">Not-Aus</string>
+    <string name="shortcut_kill_long">Not-Aus (echtes GPS wiederherstellen)</string>
+</resources>

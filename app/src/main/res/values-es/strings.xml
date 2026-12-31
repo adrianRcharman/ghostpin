@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GhostPin</string>
+    <string name="qs_tile_label">GhostPin</string>
+    <string name="widget_name">GhostPin Teletransporte</string>
+    <string name="widget_description">Teletranspórtate al instante a un favorito o alterna la simulación</string>
+    <string name="widget_tap_to_teleport">Toca para teletransportar</string>
+    <string name="multi_widget_name">GhostPin Multi-Pin y Estado</string>
+    <string name="multi_widget_description">Estado en vivo, parada de emergencia y accesos favoritos</string>
+    <string name="notification_channel_spoof">Simulación activa</string>
+    <string name="notification_channel_spoof_desc">Controla la simulación GPS activa y parada de emergencia</string>
+    <string name="notification_channel_stealth">Sincronización del sistema</string>
+    <string name="notification_channel_stealth_desc">Estado de sincronización en segundo plano</string>
+    <string name="notification_channel_recorder">Grabación GPS</string>
+    <string name="notification_channel_recorder_desc">Estado de grabación GPS real</string>
+    <string name="nav_map">Mapa</string>
+    <string name="nav_routes">Rutas</string>
+    <string name="nav_saved">Guardados</string>
+    <string name="nav_auto">Auto</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="status_active">Activo</string>
+    <string name="status_off">Apagado</string>
+    <string name="action_stop">Parar</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_resume">Reanudar</string>
+    <string name="action_teleport">Teletransportar</string>
+    <string name="action_start_spoof">Iniciar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
+    <string name="shortcut_kill_short">Detener</string>
+    <string name="shortcut_kill_long">Parada de emergencia (restaurar GPS real)</string>
+</resources>

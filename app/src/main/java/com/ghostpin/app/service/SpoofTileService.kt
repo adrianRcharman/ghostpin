@@ -5,53 +5,83 @@ import android.content.Context
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.ghostpin.app.GhostPinApp
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.model.SpoofStatus
+import com.ghostpin.app.domain.model.TelemetrySnapshot
+import com.ghostpin.app.domain.ports.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 
-/** Android Quick Settings pull-down tile for 1-tap GhostPin On/Off toggling. */
-class SpoofTileService : TileService() {
+/**
+ * Android Quick Settings pull-down tile for 1-tap GhostPin On/Off toggling.
+ * Collects live telemetry between onStartListening() and onStopListening() so
+ * tile state never desynchronizes or sticks optimistically.
+ */
+class SpoofTileService : TileService(), KoinComponent {
+
+    private val settingsStore: SettingsStore by inject()
+    private val dispatcher: SpoofingCommandDispatcher by inject()
+
+    private var tileScope: CoroutineScope? = null
+    private var telemetryJob: Job? = null
 
     override fun onStartListening() {
         super.onStartListening()
-        refreshTile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        tileScope = scope
+        telemetryJob?.cancel()
+        telemetryJob = scope.launch {
+            SpoofingStateHolder.telemetry.collect { snapshot ->
+                renderTile(snapshot)
+            }
+        }
+    }
+
+    override fun onStopListening() {
+        telemetryJob?.cancel()
+        telemetryJob = null
+        tileScope?.cancel()
+        tileScope = null
+        super.onStopListening()
     }
 
     override fun onClick() {
         super.onClick()
+        val scope = tileScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val status = SpoofingStateHolder.telemetry.value.status
-        if (status != SpoofStatus.IDLE) {
-            SpoofingForegroundService.sendAction(this, SpoofingForegroundService.ACTION_KILL_SWITCH)
-            refreshTile(forceActive = false)
-        } else {
-            val app = applicationContext as GhostPinApp
-            CoroutineScope(Dispatchers.IO).launch {
-                val s = app.settingsRepository.current()
-                SpoofingForegroundService.sendTeleport(
-                    context = applicationContext,
-                    lat = s.lastLat,
-                    lng = s.lastLng,
-                    name = s.lastName,
-                    sourceType = "QS_TILE"
+        scope.launch(Dispatchers.IO) {
+            if (status != SpoofStatus.IDLE) {
+                dispatcher.dispatch(SpoofCommand.Stop)
+            } else {
+                val s = settingsStore.current()
+                dispatcher.dispatch(
+                    SpoofCommand.Teleport(
+                        lat = s.lastLat,
+                        lng = s.lastLng,
+                        name = s.lastName,
+                        sourceType = "QS_TILE"
+                    )
                 )
             }
-            refreshTile(forceActive = true)
         }
     }
 
-    private fun refreshTile(forceActive: Boolean? = null) {
+    private fun renderTile(telemetry: TelemetrySnapshot) {
         val tile = qsTile ?: return
-        val telemetry = SpoofingStateHolder.telemetry.value
-        val active = forceActive ?: (telemetry.status != SpoofStatus.IDLE)
+        val active = telemetry.status != SpoofStatus.IDLE
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "GhostPin"
+        tile.label = getString(R.string.qs_tile_label)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (active) {
-                telemetry.pinName.ifBlank { "Active" }
+                telemetry.pinName.ifBlank { getString(R.string.status_active) }
             } else {
-                "Off"
+                getString(R.string.status_off)
             }
         }
         tile.updateTile()
