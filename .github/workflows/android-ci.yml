@@ -28,6 +28,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Run Detekt Static Analysis
+        run: ./gradlew detekt --stacktrace
+
       - name: Run Unit Tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
@@ -36,6 +39,12 @@ jobs:
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
+
+      - name: Verify Release R8/ProGuard Build
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify Python CLI syntax
+        run: python3 -m py_compile scripts/ghostpin_remote.py
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

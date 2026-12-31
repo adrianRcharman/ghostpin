@@ -65,5 +65,6 @@ class DiagnosticsViewModel : ViewModel() {
     }
 
     private fun redactSensitive(raw: String): String =
-        raw.replace(Regex("""-?\d{1,3}\.\d{3,}"""), "[COORD]")
+        raw.replace(Regex("""(?i)(api[_-]?key|token|secret|passphrase|password|authorization|bearer)\s*[:=]\s*[^\s,;]+"""), "$1=[REDACTED]")
+            .replace(Regex("""-?\d{1,3}\.\d{3,}"""), "[COORD]")
 }

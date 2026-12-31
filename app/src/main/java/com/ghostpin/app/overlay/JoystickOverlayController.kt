@@ -49,6 +49,7 @@ class JoystickOverlayController(
     private val onEmergencyStop: () -> Unit,
     private val onClose: () -> Unit,
     private val onQuickFavoriteSelected: (FavoriteEntity) -> Unit = {},
+    @Suppress("UnusedPrivateProperty")
     private val loadFavorites: suspend () -> List<FavoriteEntity> = { emptyList() },
     private val onPositionChanged: (isLandscape: Boolean, xFrac: Float, yFrac: Float) -> Unit = { _, _, _ -> },
     private val initialPositionProvider: (isLandscape: Boolean) -> Pair<Float, Float> = { -1f to -1f }

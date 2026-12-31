@@ -35,6 +35,7 @@ data class CrossedStop(
  */
 class RoutePhysics(val routePoints: List<RoutePoint>) {
 
+    @Suppress("UnusedPrivateProperty")
     constructor(points: List<GeoPoint>, marker: Boolean = true) : this(
         points.map { RoutePoint(lat = it.lat, lng = it.lng, alt = it.alt) }
     )

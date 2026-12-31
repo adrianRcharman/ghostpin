@@ -271,7 +271,7 @@ fun GhostPinMapView(
 }
 
 private fun installOverlays(style: Style) {
-    val empty = GeoJsonBuilder.emptyFeatureCollection()
+    val empty = GeoJsonBuilder.EMPTY_FEATURE_COLLECTION
 
     listOf(
         SRC_GEOFENCE, SRC_HISTORY_LINE, SRC_HISTORY_POINTS,
@@ -401,13 +401,13 @@ private fun syncOverlayData(
         style.getSourceAs<GeoJsonSource>(SRC_WAYPOINTS)
             ?.setGeoJson(GeoJsonBuilder.numberedWaypoints(waypoints))
         style.getSourceAs<GeoJsonSource>(SRC_FAVORITES)
-            ?.setGeoJson(if (showFavorites) GeoJsonBuilder.favorites(favorites) else GeoJsonBuilder.emptyFeatureCollection())
+            ?.setGeoJson(if (showFavorites) GeoJsonBuilder.favorites(favorites) else GeoJsonBuilder.EMPTY_FEATURE_COLLECTION)
         if (showHistoryTrail) {
             val (lineJson, ptsJson) = GeoJsonBuilder.historyTrail(history)
             style.getSourceAs<GeoJsonSource>(SRC_HISTORY_LINE)?.setGeoJson(lineJson)
             style.getSourceAs<GeoJsonSource>(SRC_HISTORY_POINTS)?.setGeoJson(ptsJson)
         } else {
-            val empty = GeoJsonBuilder.emptyFeatureCollection()
+            val empty = GeoJsonBuilder.EMPTY_FEATURE_COLLECTION
             style.getSourceAs<GeoJsonSource>(SRC_HISTORY_LINE)?.setGeoJson(empty)
             style.getSourceAs<GeoJsonSource>(SRC_HISTORY_POINTS)?.setGeoJson(empty)
         }

@@ -1,9 +1,7 @@
 package com.ghostpin.app.service
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.content.ContextCompat
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.GeoPoint
@@ -301,21 +299,23 @@ class SpoofingCommandDispatcher(
         return try {
             ContextCompat.startForegroundService(context, intent)
             CommandResult(true, "Started $label")
-        } catch (e: Exception) {
-            val isFgsBlocked = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                e is ForegroundServiceStartNotAllowedException) ||
-                e is IllegalStateException ||
-                e is SecurityException
-            if (isFgsBlocked) {
-                NotificationHelper.showResumeFallbackNotification(context, label, lat, lng)
-                CommandResult(
-                    ok = false,
-                    message = "Android blocked background location start; tap notification to resume.",
-                    deferredToNotification = true
-                )
-            } else {
-                CommandResult(false, e.message ?: "Failed to start spoofing service")
-            }
+        } catch (_: IllegalStateException) {
+            // Covers both IllegalStateException and ForegroundServiceStartNotAllowedException (API 31+).
+            NotificationHelper.showResumeFallbackNotification(context, label, lat, lng)
+            CommandResult(
+                ok = false,
+                message = "Android blocked background location start; tap notification to resume.",
+                deferredToNotification = true
+            )
+        } catch (_: SecurityException) {
+            NotificationHelper.showResumeFallbackNotification(context, label, lat, lng)
+            CommandResult(
+                ok = false,
+                message = "Android blocked background location start; tap notification to resume.",
+                deferredToNotification = true
+            )
+        } catch (e: RuntimeException) {
+            CommandResult(false, e.message ?: "Failed to start spoofing service")
         }
     }
 

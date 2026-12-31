@@ -11,28 +11,28 @@ import java.util.Locale
 /** Pure Kotlin RFC 7946 GeoJSON generator compatible with MapLibre GeoJsonSource(id, json). */
 object GeoJsonBuilder {
 
-    fun emptyFeatureCollection(): String = """{"type":"FeatureCollection","features":[]}"""
+    const val EMPTY_FEATURE_COLLECTION: String = """{"type":"FeatureCollection","features":[]}"""
 
     fun point(point: GeoPoint?, propertiesJson: String = "{}"): String {
-        if (point == null) return emptyFeatureCollection()
+        if (point == null) return EMPTY_FEATURE_COLLECTION
         return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":$propertiesJson,"geometry":{"type":"Point","coordinates":[${fmt(point.lng)},${fmt(point.lat)}]}}]}"""
     }
 
     fun circlePolygon(center: GeoPoint?, radiusMeters: Double): String {
-        if (center == null || radiusMeters <= 0.0) return emptyFeatureCollection()
+        if (center == null || radiusMeters <= 0.0) return EMPTY_FEATURE_COLLECTION
         val ring = GeoMath.createCirclePolygon(center, radiusMeters, 64)
         val coords = ring.joinToString(",") { "[${fmt(it.lng)},${fmt(it.lat)}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"radius":${fmt(radiusMeters)}},"geometry":{"type":"Polygon","coordinates":[[$coords]]}}]}"""
     }
 
     fun lineString(points: List<GeoPoint>): String {
-        if (points.size < 2) return emptyFeatureCollection()
+        if (points.size < 2) return EMPTY_FEATURE_COLLECTION
         val coords = points.joinToString(",") { "[${fmt(it.lng)},${fmt(it.lat)}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[$coords]}}]}"""
     }
 
     fun numberedWaypoints(waypoints: List<RoutePoint>): String {
-        if (waypoints.isEmpty()) return emptyFeatureCollection()
+        if (waypoints.isEmpty()) return EMPTY_FEATURE_COLLECTION
         val features = waypoints.mapIndexed { idx, wp ->
             """{"type":"Feature","properties":{"index":${idx + 1},"label":"${idx + 1}"},"geometry":{"type":"Point","coordinates":[${fmt(wp.lng)},${fmt(wp.lat)}]}}"""
         }.joinToString(",")
@@ -40,7 +40,7 @@ object GeoJsonBuilder {
     }
 
     fun favorites(favorites: List<FavoriteEntity>): String {
-        if (favorites.isEmpty()) return emptyFeatureCollection()
+        if (favorites.isEmpty()) return EMPTY_FEATURE_COLLECTION
         val arr = JSONArray()
         favorites.forEach { fav ->
             val props = JSONObject()
@@ -57,7 +57,7 @@ object GeoJsonBuilder {
 
     fun historyTrail(history: List<HistoryEntity>, maxItems: Int = 25): Pair<String, String> {
         val recent = history.take(maxItems).reversed()
-        if (recent.isEmpty()) return emptyFeatureCollection() to emptyFeatureCollection()
+        if (recent.isEmpty()) return EMPTY_FEATURE_COLLECTION to EMPTY_FEATURE_COLLECTION
         val pts = recent.map { GeoPoint(it.lat, it.lng) }
         val lineJson = lineString(pts)
         val arr = JSONArray()

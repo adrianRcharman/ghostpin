@@ -37,7 +37,7 @@ abstract class GhostPinDatabase : RoomDatabase() {
                     GhostPinDatabase::class.java,
                     "ghostpin.db"
                 )
-                    .addMigrations(*DatabaseMigrations.ALL)
+                    .addMigrations(DatabaseMigrations.MIGRATION_1_2)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)

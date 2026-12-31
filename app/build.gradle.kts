@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.detekt)
+    jacoco
 }
 
 android {
@@ -56,17 +58,18 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ""
+            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             isDebuggable = true
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Never silently fall back to debug keystore in release builds
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -106,8 +109,8 @@ android {
 
     lint {
         abortOnError = true
-        checkReleaseBuilds = false
-        disable += listOf("MockLocation", "MissingTranslation", "UnusedAttribute")
+        checkReleaseBuilds = true
+        disable += listOf("MockLocation")
     }
 
     testOptions {
@@ -122,6 +125,13 @@ android {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    allRules = false
+    config.setFrom(files("$rootDir/detekt.yml"))
+    parallel = true
 }
 
 dependencies {
