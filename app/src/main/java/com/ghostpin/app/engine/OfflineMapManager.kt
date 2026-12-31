@@ -15,14 +15,22 @@ import org.maplibre.android.offline.OfflineRegion
 import org.maplibre.android.offline.OfflineRegionError
 import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
+import java.io.File
 import java.nio.charset.StandardCharsets
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Manages MapLibre offline tile region caching so users can spoof maps without mobile data.
+ * Materializes raster style JSONs to `filesDir/styles/<layer>.json` because MapLibre native
+ * OfflineTilePyramidRegionDefinition requires a style URI (`https://` / `file://` / `asset://`),
+ * not inline JSON.
  */
 class OfflineMapManager(context: Context) {
 
-    private val offlineManager = OfflineManager.getInstance(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val offlineManager = OfflineManager.getInstance(appContext)
 
     private val _regions = MutableStateFlow<List<OfflineRegionInfo>>(emptyList())
     val regions: StateFlow<List<OfflineRegionInfo>> = _regions.asStateFlow()
@@ -30,7 +38,7 @@ class OfflineMapManager(context: Context) {
     private val _progress = MutableStateFlow(OfflineDownloadProgress())
     val progress: StateFlow<OfflineDownloadProgress> = _progress.asStateFlow()
 
-    private val regionHandles = mutableMapOf<Long, OfflineRegion>()
+    private val regionHandles = ConcurrentHashMap<Long, OfflineRegion>()
 
     fun refreshRegions() {
         offlineManager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
@@ -40,8 +48,8 @@ class OfflineMapManager(context: Context) {
                     _regions.value = emptyList()
                     return
                 }
-                val collected = mutableListOf<OfflineRegionInfo>()
-                var pending = offlineRegions.size
+                val collected = Collections.synchronizedList(mutableListOf<OfflineRegionInfo>())
+                val pending = AtomicInteger(offlineRegions.size)
                 offlineRegions.forEach { region ->
                     regionHandles[region.id] = region
                     val name = decodeRegionName(region.metadata)
@@ -58,16 +66,18 @@ class OfflineMapManager(context: Context) {
                                     maxZoom = def?.maxZoom ?: 15.0
                                 )
                             )
-                            pending -= 1
-                            if (pending <= 0) {
-                                _regions.value = collected.sortedByDescending { it.id }
+                            if (pending.decrementAndGet() <= 0) {
+                                _regions.value = synchronized(collected) {
+                                    collected.sortedByDescending { it.id }
+                                }
                             }
                         }
 
                         override fun onError(error: String?) {
-                            pending -= 1
-                            if (pending <= 0) {
-                                _regions.value = collected.sortedByDescending { it.id }
+                            if (pending.decrementAndGet() <= 0) {
+                                _regions.value = synchronized(collected) {
+                                    collected.sortedByDescending { it.id }
+                                }
                             }
                         }
                     })
@@ -88,15 +98,17 @@ class OfflineMapManager(context: Context) {
         pixelRatio: Float,
         layerType: MapLayerType
     ) {
-        val styleUrl = when (layerType) {
-            MapLayerType.DARK -> "https://tiles.openfreemap.org/styles/dark"
-            else -> MapStyles.offlineFallbackJsonFor(layerType)
+        val styleUri = when (layerType) {
+            MapLayerType.DARK -> MapStyles.OPENFREEMAP_DARK_URI
+            else -> materializeStyleUri(layerType)
         }
+        val safeMin = minZoom.coerceIn(1.0, 18.0)
+        val safeMax = maxZoom.coerceIn(safeMin, 18.0)
         val definition = OfflineTilePyramidRegionDefinition(
-            styleUrl,
+            styleUri,
             bounds,
-            minZoom.coerceIn(1.0, 18.0),
-            maxZoom.coerceIn(minZoom, 18.0),
+            safeMin,
+            safeMax,
             pixelRatio
         )
         val metadataJson = JSONObject().put("FIELD_REGION_NAME", name).toString()
@@ -118,11 +130,13 @@ class OfflineMapManager(context: Context) {
                         override fun onStatusChanged(status: OfflineRegionStatus) {
                             val req = status.requiredResourceCount
                             val pct = if (req > 0) {
-                                ((status.completedResourceCount.toDouble() / req.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+                                ((status.completedResourceCount.toDouble() / req.toDouble()) * 100.0)
+                                    .toInt().coerceIn(0, 100)
                             } else 0
 
                             if (status.isComplete) {
                                 offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                offlineRegion.setObserver(null)
                                 _progress.value = OfflineDownloadProgress(
                                     isDownloading = false,
                                     regionName = name,
@@ -143,6 +157,8 @@ class OfflineMapManager(context: Context) {
                         }
 
                         override fun onError(error: OfflineRegionError) {
+                            offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            offlineRegion.setObserver(null)
                             _progress.value = _progress.value.copy(
                                 isDownloading = false,
                                 error = error.message
@@ -150,6 +166,8 @@ class OfflineMapManager(context: Context) {
                         }
 
                         override fun mapboxTileCountLimitExceeded(limit: Long) {
+                            offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            offlineRegion.setObserver(null)
                             _progress.value = _progress.value.copy(
                                 isDownloading = false,
                                 error = "Tile limit exceeded ($limit tiles). Zoom in further and try again."
@@ -180,6 +198,14 @@ class OfflineMapManager(context: Context) {
                 _progress.value = _progress.value.copy(error = error)
             }
         })
+    }
+
+    /** Writes raster style JSON to internal storage and returns a valid `file://` URI. */
+    private fun materializeStyleUri(layerType: MapLayerType): String {
+        val dir = File(appContext.filesDir, "styles").apply { mkdirs() }
+        val file = File(dir, "${layerType.name.lowercase()}.json")
+        file.writeText(MapStyles.offlineFallbackJsonFor(layerType), StandardCharsets.UTF_8)
+        return file.toURI().toString()
     }
 
     private fun decodeRegionName(metadata: ByteArray?): String {

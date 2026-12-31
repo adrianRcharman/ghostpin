@@ -5,6 +5,7 @@
     <!-- Location & Mock Location -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission
         android:name="android.permission.ACCESS_MOCK_LOCATION"
         tools:ignore="MockLocation" />
@@ -16,6 +17,7 @@
     <!-- Background Foreground Service & Anti-Doze -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -40,9 +42,9 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.GhostPin"
-        android:usesCleartextTraffic="true">
+        android:theme="@style/Theme.GhostPin">
 
         <!-- Main Activity with launcher + Share-from-Google-Maps / geo: / URL intents -->
         <activity
@@ -124,6 +126,13 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Local API HTTP/WebSocket Foreground Service -->
+        <service
+            android:name=".automation.LocalApiForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- Android Quick Settings Tile -->
         <service
             android:name=".service.SpoofTileService"
@@ -136,19 +145,28 @@
             </intent-filter>
         </service>
 
-        <!-- Auto-Resume After Reboot & Reschedule Alarms -->
+        <!-- Auto-Resume After Reboot & Reschedule Alarms (CE storage safe: BOOT_COMPLETED only) -->
         <receiver
             android:name=".service.BootCompletedReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
-        <!-- Tasker / MacroDroid / ADB Automation Broadcast Receiver -->
+        <!-- Re-arm alarms when Android 12+ SCHEDULE_EXACT_ALARM permission state changes -->
+        <receiver
+            android:name=".automation.ExactAlarmPermissionReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Tasker / MacroDroid / ADB Automation Broadcast Receiver (disabled by default + API key required) -->
         <receiver
             android:name=".automation.AutomationBroadcastReceiver"
             android:enabled="true"
@@ -172,14 +190,25 @@
             android:enabled="true"
             android:exported="false" />
 
-        <!-- Home Screen 1-Tap Teleport Widget -->
+        <!-- Internal Notification Action Receiver (avoids PendingIntent.getService background failures) -->
+        <receiver
+            android:name=".service.NotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- Internal Widget Action Receiver (trusted SharedPreferences lookup by widget/favorite ID) -->
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- Home Screen 1-Tap Teleport Widget (no custom exported actions!) -->
         <receiver
             android:name=".widget.TeleportWidgetProvider"
             android:exported="true"
             android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.ghostpin.app.WIDGET_TELEPORT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

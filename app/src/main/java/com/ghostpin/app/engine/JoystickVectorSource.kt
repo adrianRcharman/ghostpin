@@ -31,7 +31,6 @@ object JoystickVectorSource {
         autoLocked: Boolean = _vector.value.isAutoWalkLocked
     ) {
         val mag = hypot(dx, dy).coerceIn(0f, 1f)
-        // Pad coords: dx right (+E), dy up (-N in screen coordinates so caller passes -dy or standard math dy)
         val angleDeg = ((Math.toDegrees(atan2(dx.toDouble(), dy.toDouble())) + 360.0) % 360.0).toFloat()
         _vector.value = JoystickVector(
             magnitude = if (mag < 0.06f) 0f else mag,
@@ -48,17 +47,25 @@ object JoystickVectorSource {
     fun toggleAutoWalkLock(): Boolean {
         val current = _vector.value
         val next = !current.isAutoWalkLocked
-        _vector.value = if (next && current.magnitude < 0.06f) {
-            // Lock walking forward (North / Compass heading) if toggled while idle
-            current.copy(isAutoWalkLocked = true, magnitude = 1f, screenAngleDegrees = 0f)
+        _vector.value = if (next) {
+            if (current.magnitude < 0.06f) {
+                current.copy(isAutoWalkLocked = true, magnitude = 1f, screenAngleDegrees = 0f)
+            } else {
+                current.copy(isAutoWalkLocked = true)
+            }
         } else {
-            current.copy(isAutoWalkLocked = next)
+            // Unlocking auto-walk always stops movement immediately
+            current.copy(isAutoWalkLocked = false, magnitude = 0f)
         }
         return next
     }
 
     fun setAutoWalkLocked(locked: Boolean) {
-        _vector.value = _vector.value.copy(isAutoWalkLocked = locked)
+        _vector.value = if (locked) {
+            _vector.value.copy(isAutoWalkLocked = true)
+        } else {
+            _vector.value.copy(isAutoWalkLocked = false, magnitude = 0f)
+        }
     }
 
     fun reset() {

@@ -6,24 +6,30 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.ghostpin.app.data.db.ScheduleEntity
-import java.util.Calendar
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class ScheduleManager(private val context: Context) {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    fun schedule(entity: ScheduleEntity) {
+    fun schedule(entity: ScheduleEntity, afterEpochMs: Long = System.currentTimeMillis()) {
         cancel(entity.id)
         if (!entity.enabled) return
         val triggerAt = computeNextTriggerMillis(
             hour = entity.hour,
             minute = entity.minute,
-            daysMask = entity.daysMask
+            daysMask = entity.daysMask,
+            nowMillis = afterEpochMs
         ) ?: return
 
         val intent = Intent(context, ScheduleTriggerReceiver::class.java).apply {
             action = ACTION_SCHEDULE_FIRE
             putExtra(EXTRA_SCHEDULE_ID, entity.id)
+            putExtra(EXTRA_SCHEDULED_TRIGGER_MS, triggerAt)
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -66,49 +72,49 @@ class ScheduleManager(private val context: Context) {
     companion object {
         const val ACTION_SCHEDULE_FIRE = "com.ghostpin.app.ACTION_SCHEDULE_FIRE"
         const val EXTRA_SCHEDULE_ID = "schedule_id"
+        const val EXTRA_SCHEDULED_TRIGGER_MS = "scheduled_trigger_ms"
 
         /**
-         * Pure JVM-testable next-trigger calculator.
+         * Pure JVM-testable, DST-safe next-trigger calculator using java.time.ZonedDateTime.
          * daysMask bit 0 = Monday .. bit 6 = Sunday.
+         *
+         * Handles spring-forward gaps automatically (ZonedDateTime.of shifts forward to valid
+         * local time) and fall-back overlaps (chooses earliest valid occurrence).
          */
         fun computeNextTriggerMillis(
             hour: Int,
             minute: Int,
             daysMask: Int,
-            nowMillis: Long = System.currentTimeMillis()
+            nowMillis: Long = System.currentTimeMillis(),
+            zoneId: ZoneId = ZoneId.systemDefault()
         ): Long? {
             if (daysMask == 0) return null
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = nowMillis
-                set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
-                set(Calendar.MINUTE, minute.coerceIn(0, 59))
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
+            val safeTime = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+            val nowZdt = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+            val baseDate = nowZdt.toLocalDate()
 
-            // Check today and next 7 days
-            for (offset in 0..7) {
-                val candidate = (cal.clone() as Calendar).apply {
-                    add(Calendar.DAY_OF_YEAR, offset)
-                }
-                if (candidate.timeInMillis <= nowMillis) continue
-                val bitIndex = calendarDayToBit(candidate.get(Calendar.DAY_OF_WEEK))
-                if ((daysMask and (1 shl bitIndex)) != 0) {
-                    return candidate.timeInMillis
+            for (offset in 0L..7L) {
+                val candidateDate = baseDate.plusDays(offset)
+                val bitIndex = dayOfWeekToBit(candidateDate.dayOfWeek)
+                if ((daysMask and (1 shl bitIndex)) == 0) continue
+
+                val candidate = ZonedDateTime.of(candidateDate, safeTime, zoneId)
+                val candidateMillis = candidate.toInstant().toEpochMilli()
+                if (candidateMillis > nowMillis) {
+                    return candidateMillis
                 }
             }
             return null
         }
 
-        private fun calendarDayToBit(calendarDay: Int): Int = when (calendarDay) {
-            Calendar.MONDAY -> 0
-            Calendar.TUESDAY -> 1
-            Calendar.WEDNESDAY -> 2
-            Calendar.THURSDAY -> 3
-            Calendar.FRIDAY -> 4
-            Calendar.SATURDAY -> 5
-            Calendar.SUNDAY -> 6
-            else -> 0
+        fun dayOfWeekToBit(day: DayOfWeek): Int = when (day) {
+            DayOfWeek.MONDAY -> 0
+            DayOfWeek.TUESDAY -> 1
+            DayOfWeek.WEDNESDAY -> 2
+            DayOfWeek.THURSDAY -> 3
+            DayOfWeek.FRIDAY -> 4
+            DayOfWeek.SATURDAY -> 5
+            DayOfWeek.SUNDAY -> 6
         }
     }
 }

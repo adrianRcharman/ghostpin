@@ -2,6 +2,7 @@ package com.ghostpin.app.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,8 +16,11 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
+import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.domain.model.JoystickMode
 import com.ghostpin.app.domain.model.SpeedPreset
 import com.ghostpin.app.engine.JoystickVectorSource
@@ -27,17 +31,15 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Floating draw-over-apps joystick overlay using pure native WindowManager Views
- * so it remains rock-solid over any app or game with zero Compose lifecycle issues.
+ * Floating draw-over-apps joystick overlay using native WindowManager Views.
  *
- * Features:
- * - Analog thumbstick OR 8-way D-Pad toggle
- * - Auto-Walk Lock button
- * - Hold-to-Sprint Boost (2x speed multiplier)
- * - Speed preset cycle chip (W/J/B/D)
- * - Emergency Stop button
- * - Draggable header handle
- * - Configurable size, active opacity, and automatic idle opacity fade
+ * Improvements:
+ * - Screen-bounds clamped drag (no FLAG_LAYOUT_NO_LIMITS off-screen loss)
+ * - Persistent normalized (xFraction, yFraction) position per portrait/landscape orientation
+ * - 1-tap collapsible floating mini-bubble mode
+ * - Quick-favorites dropdown picker for instant teleportation over other apps
+ * - Auto-Walk unlock & STOP properly reset thumbstick knob / D-pad highlight
+ * - TalkBack contentDescriptions and AccessibilityDelegate on custom Canvas pads
  */
 class JoystickOverlayController(
     private val context: Context,
@@ -45,11 +47,17 @@ class JoystickOverlayController(
     private val onToggleCompass: (Boolean) -> Unit,
     private val onToggleMode: (JoystickMode) -> Unit,
     private val onEmergencyStop: () -> Unit,
-    private val onClose: () -> Unit
+    private val onClose: () -> Unit,
+    private val onQuickFavoriteSelected: (FavoriteEntity) -> Unit = {},
+    private val loadFavorites: suspend () -> List<FavoriteEntity> = { emptyList() },
+    private val onPositionChanged: (isLandscape: Boolean, xFrac: Float, yFrac: Float) -> Unit = { _, _, _ -> },
+    private val initialPositionProvider: (isLandscape: Boolean) -> Pair<Float, Float> = { -1f to -1f }
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var rootView: LinearLayout? = null
+    private var fullPanel: LinearLayout? = null
+    private var miniBubble: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var stickContainer: LinearLayout? = null
     private var analogView: AnalogStickView? = null
@@ -66,7 +74,9 @@ class JoystickOverlayController(
     private var currentMode = JoystickMode.ANALOG
     private var compassMode = false
     private var autoLocked = false
+    private var isCollapsed = false
     private var currentPreset = SpeedPreset.WALK
+    private var cachedFavorites: List<FavoriteEntity> = emptyList()
 
     private val fadeRunnable = Runnable {
         if (!autoLocked) {
@@ -75,6 +85,10 @@ class JoystickOverlayController(
     }
 
     val isShowing: Boolean get() = rootView != null
+
+    fun setFavorites(favs: List<FavoriteEntity>) {
+        cachedFavorites = favs
+    }
 
     fun show() {
         if (!MockLocationChecker.hasOverlayPermission(context)) return
@@ -87,29 +101,66 @@ class JoystickOverlayController(
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            alpha = activeOpacity
+        }
+
+        // Collapsible Mini-Bubble
+        val bubble = TextView(context).apply {
+            text = "◎"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#00F5C4"))
+            gravity = Gravity.CENTER
+            contentDescription = "Expand GhostPin joystick"
+            val sizePx = (48 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#DD0D151F"))
+                setStroke((2f * density).toInt(), Color.parseColor("#CC00D4AA"))
+            }
+            visibility = View.GONE
+            setOnClickListener {
+                wakeAlpha()
+                setCollapsed(false)
+            }
+        }
+        miniBubble = bubble
+        attachDragListener(bubble)
+        root.addView(bubble)
+
+        // Full Joystick Panel
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#CC0D151F"))
                 cornerRadius = 22f * density
                 setStroke((1.2f * density).toInt(), Color.parseColor("#6600D4AA"))
             }
-            alpha = activeOpacity
         }
+        fullPanel = panel
 
-        // Top control bar (drag handle + speed + compass + close)
+        // Top control bar (drag handle + speed + compass + mode + favorites + minimize + close)
         val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, (6 * density).toInt())
+            contentDescription = "Joystick handle, drag to move"
         }
 
-        val speedBtn = createChip(currentPreset.shortLabel, "#00D4AA") {
+        val speedBtn = createChip(currentPreset.shortLabel, "#00D4AA", "Cycle speed preset") {
             wakeAlpha()
             onCycleSpeedPreset()
         }
         speedChip = speedBtn
 
-        val compassBtn = createChip(if (compassMode) "N↑" else "M", if (compassMode) "#38BDF8" else "#94A3B8") {
+        val compassBtn = createChip(
+            if (compassMode) "N↑" else "M",
+            if (compassMode) "#38BDF8" else "#94A3B8",
+            "Toggle compass heading mode"
+        ) {
             wakeAlpha()
             compassMode = !compassMode
             updateCompassChip()
@@ -118,7 +169,11 @@ class JoystickOverlayController(
         compassChip = compassBtn
 
         lateinit var modeBtn: TextView
-        modeBtn = createChip(if (currentMode == JoystickMode.ANALOG) "D" else "A", "#CBD5E1") {
+        modeBtn = createChip(
+            if (currentMode == JoystickMode.ANALOG) "D" else "A",
+            "#CBD5E1",
+            "Toggle Analog or D-Pad mode"
+        ) {
             wakeAlpha()
             currentMode = if (currentMode == JoystickMode.ANALOG) JoystickMode.DPAD else JoystickMode.ANALOG
             modeBtn.text = if (currentMode == JoystickMode.ANALOG) "D" else "A"
@@ -127,7 +182,18 @@ class JoystickOverlayController(
         }
         modeChip = modeBtn
 
-        val closeBtn = createChip("✕", "#F87171") {
+        lateinit var favBtn: TextView
+        favBtn = createChip("★", "#FBBF24", "Quick teleport favorites") {
+            wakeAlpha()
+            showQuickFavoritesMenu(favBtn)
+        }
+
+        val minBtn = createChip("–", "#94A3B8", "Minimize joystick to bubble") {
+            wakeAlpha()
+            setCollapsed(true)
+        }
+
+        val closeBtn = createChip("✕", "#F87171", "Close joystick overlay") {
             hide()
             onClose()
         }
@@ -138,33 +204,35 @@ class JoystickOverlayController(
         topBar.addView(spacer(density))
         topBar.addView(modeBtn)
         topBar.addView(spacer(density))
+        topBar.addView(favBtn)
+        topBar.addView(spacer(density))
+        topBar.addView(minBtn)
+        topBar.addView(spacer(density))
         topBar.addView(closeBtn)
-
-        // Attach drag listener to top bar
         attachDragListener(topBar)
+        panel.addView(topBar)
 
-        root.addView(topBar)
-
-        // Center pad container
         val padHolder = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             orientation = LinearLayout.VERTICAL
         }
         stickContainer = padHolder
-        root.addView(padHolder)
+        panel.addView(padHolder)
         rebuildPadView()
 
-        // Bottom action row: Auto-Walk Lock, Hold-to-Sprint, Kill Stop
         val bottomBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, (6 * density).toInt(), 0, 0)
         }
 
-        val lockBtn = createChip("LOCK", "#94A3B8") {
+        val lockBtn = createChip("LOCK", "#94A3B8", "Toggle auto-walk lock") {
             wakeAlpha()
             autoLocked = JoystickVectorSource.toggleAutoWalkLock()
             updateLockChip()
+            if (!autoLocked) {
+                resetPadVisuals()
+            }
         }
         lockChip = lockBtn
 
@@ -175,10 +243,11 @@ class JoystickOverlayController(
         }
         sprintChip = sprintBtn
 
-        val stopBtn = createChip("STOP", "#FF5252") {
+        val stopBtn = createChip("STOP", "#FF5252", "Emergency stop spoofing") {
             JoystickVectorSource.reset()
             autoLocked = false
             updateLockChip()
+            resetPadVisuals()
             onEmergencyStop()
         }
 
@@ -187,7 +256,9 @@ class JoystickOverlayController(
         bottomBar.addView(sprintBtn)
         bottomBar.addView(spacer(density))
         bottomBar.addView(stopBtn)
-        root.addView(bottomBar)
+        panel.addView(bottomBar)
+
+        root.addView(panel)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -196,16 +267,23 @@ class JoystickOverlayController(
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val (screenW, screenH) = screenBoundsPx()
+        val isLand = isLandscape()
+        val (savedX, savedY) = initialPositionProvider(isLand)
+        val initX = if (savedX in 0f..1f) (savedX * screenW).toInt() else (24 * density).toInt()
+        val initY = if (savedY in 0f..1f) (savedY * screenH).toInt() else (160 * density).toInt()
+
+        // No FLAG_LAYOUT_NO_LIMITS — keep overlay permanently clamped on-screen
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            x = (24 * density).toInt()
-            y = (160 * density).toInt()
+            x = initX.coerceIn(0, (screenW - (60 * density).toInt()).coerceAtLeast(0))
+            y = initY.coerceIn(0, (screenH - (60 * density).toInt()).coerceAtLeast(0))
         }
 
         layoutParams = params
@@ -218,16 +296,48 @@ class JoystickOverlayController(
         }
     }
 
+    private fun setCollapsed(collapsed: Boolean) {
+        isCollapsed = collapsed
+        fullPanel?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        miniBubble?.visibility = if (collapsed) View.VISIBLE else View.GONE
+        clampCurrentPosition()
+    }
+
+    private fun showQuickFavoritesMenu(anchor: View) {
+        val favs = cachedFavorites
+        if (favs.isEmpty()) return
+        val popup = PopupMenu(context, anchor)
+        favs.take(12).forEachIndexed { idx, fav ->
+            popup.menu.add(0, idx, idx, fav.name)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            val fav = favs.getOrNull(item.itemId) ?: return@setOnMenuItemClickListener false
+            onQuickFavoriteSelected(fav)
+            true
+        }
+        runCatching { popup.show() }
+    }
+
     fun hide() {
         handler.removeCallbacks(fadeRunnable)
         rootView?.let { v ->
             runCatching { windowManager.removeView(v) }
         }
         rootView = null
+        fullPanel = null
+        miniBubble = null
         analogView = null
         dpadView = null
+        isCollapsed = false
         JoystickVectorSource.reset()
         autoLocked = false
+    }
+
+    fun resetPadVisuals() {
+        handler.post {
+            analogView?.reset()
+            dpadView?.reset()
+        }
     }
 
     fun updateConfig(
@@ -261,6 +371,7 @@ class JoystickOverlayController(
 
     private fun applyConfig() {
         rootView?.alpha = activeOpacity
+        clampCurrentPosition()
         scheduleIdleFade()
     }
 
@@ -340,7 +451,7 @@ class JoystickOverlayController(
         }
     }
 
-    private fun createChip(label: String, textColorHex: String, onClick: () -> Unit): TextView {
+    private fun createChip(label: String, textColorHex: String, a11yDesc: String, onClick: () -> Unit): TextView {
         val density = context.resources.displayMetrics.density
         return TextView(context).apply {
             text = label
@@ -348,7 +459,10 @@ class JoystickOverlayController(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor(textColorHex))
             gravity = Gravity.CENTER
-            setPadding((7 * density).toInt(), (4 * density).toInt(), (7 * density).toInt(), (4 * density).toInt())
+            contentDescription = a11yDesc
+            minWidth = (28 * density).toInt()
+            minHeight = (30 * density).toInt()
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#FF162230"))
                 cornerRadius = 10f * density
@@ -366,6 +480,8 @@ class JoystickOverlayController(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#E2E8F0"))
             gravity = Gravity.CENTER
+            contentDescription = "Hold to sprint at 2x speed"
+            minHeight = (30 * density).toInt()
             setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#FF292014"))
@@ -374,14 +490,8 @@ class JoystickOverlayController(
             }
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        onSprintChange(true)
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        onSprintChange(false)
-                        true
-                    }
+                    MotionEvent.ACTION_DOWN -> { onSprintChange(true); true }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { onSprintChange(false); true }
                     else -> false
                 }
             }
@@ -390,8 +500,32 @@ class JoystickOverlayController(
 
     private fun spacer(density: Float): View =
         View(context).apply {
-            layoutParams = LinearLayout.LayoutParams((4 * density).toInt(), 1)
+            layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), 1)
         }
+
+    private fun screenBoundsPx(): Pair<Int, Int> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = windowManager.currentWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
+    private fun isLandscape(): Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    private fun clampCurrentPosition() {
+        val lp = layoutParams ?: return
+        val root = rootView ?: return
+        val (screenW, screenH) = screenBoundsPx()
+        val w = root.width.takeIf { it > 0 } ?: 120
+        val h = root.height.takeIf { it > 0 } ?: 120
+        lp.x = lp.x.coerceIn(0, (screenW - w).coerceAtLeast(0))
+        lp.y = lp.y.coerceIn(0, (screenH - h).coerceAtLeast(0))
+        runCatching { windowManager.updateViewLayout(root, lp) }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachDragListener(handle: View) {
@@ -399,7 +533,7 @@ class JoystickOverlayController(
         var initY = 0
         var touchX = 0f
         var touchY = 0f
-        handle.setOnTouchListener { _, event ->
+        handle.setOnTouchListener { v, event ->
             val lp = layoutParams ?: return@setOnTouchListener false
             val root = rootView ?: return@setOnTouchListener false
             when (event.actionMasked) {
@@ -412,14 +546,28 @@ class JoystickOverlayController(
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    val (screenW, screenH) = screenBoundsPx()
+                    val maxX = (screenW - root.width.coerceAtLeast(80)).coerceAtLeast(0)
+                    val maxY = (screenH - root.height.coerceAtLeast(80)).coerceAtLeast(0)
                     val dx = (event.rawX - touchX).toInt()
-                    val dy = (touchY - event.rawY).toInt() // bottom gravity
-                    lp.x = initX + dx
-                    lp.y = initY + dy
+                    val dy = (touchY - event.rawY).toInt()
+                    lp.x = (initX + dx).coerceIn(0, maxX)
+                    lp.y = (initY + dy).coerceIn(0, maxY)
                     runCatching { windowManager.updateViewLayout(root, lp) }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val (screenW, screenH) = screenBoundsPx()
+                    if (screenW > 0 && screenH > 0) {
+                        onPositionChanged(
+                            isLandscape(),
+                            (lp.x.toFloat() / screenW).coerceIn(0f, 1f),
+                            (lp.y.toFloat() / screenH).coerceIn(0f, 1f)
+                        )
+                    }
+                    if (hypot(event.rawX - touchX, event.rawY - touchY) < 12f) {
+                        v.performClick()
+                    }
                     scheduleIdleFade()
                     true
                 }
@@ -428,13 +576,26 @@ class JoystickOverlayController(
         }
     }
 
-    /** Smooth custom Canvas analog thumbstick view. */
+    /** Smooth custom Canvas analog thumbstick view with TalkBack semantics. */
     private class AnalogStickView(
         context: Context,
         private val isAutoLocked: () -> Boolean,
         private val onMove: (dx: Float, dy: Float) -> Unit,
         private val onRelease: () -> Unit
     ) : View(context) {
+
+        init {
+            isFocusable = true
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Analog GPS movement joystick. Drag in any direction to walk."
+            accessibilityDelegate = object : AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = "android.widget.SeekBar"
+                    info.contentDescription = contentDescription
+                }
+            }
+        }
 
         private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#661E2F42")
@@ -456,8 +617,14 @@ class JoystickOverlayController(
             typeface = Typeface.DEFAULT_BOLD
         }
 
-        private var knobX = 0f // normalized -1..1
-        private var knobY = 0f // normalized -1..1 (up = +1)
+        private var knobX = 0f
+        private var knobY = 0f
+
+        fun reset() {
+            knobX = 0f
+            knobY = 0f
+            invalidate()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -488,7 +655,7 @@ class JoystickOverlayController(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                     val rawDx = event.x - cx
-                    val rawDy = cy - event.y // invert screen Y so up = +1
+                    val rawDy = cy - event.y
                     val dist = hypot(rawDx, rawDy)
                     if (dist > maxR && dist > 0f) {
                         val angle = atan2(rawDy, rawDx)
@@ -504,9 +671,7 @@ class JoystickOverlayController(
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!isAutoLocked()) {
-                        knobX = 0f
-                        knobY = 0f
-                        invalidate()
+                        reset()
                     }
                     onRelease()
                     return true
@@ -516,13 +681,20 @@ class JoystickOverlayController(
         }
     }
 
-    /** 8-way directional pad view for crisp D-Pad steering. */
+    /** 8-way directional pad view with TalkBack semantics. */
     private class DPadView(
         context: Context,
         private val isAutoLocked: () -> Boolean,
         private val onVector: (dx: Float, dy: Float) -> Unit,
         private val onRelease: () -> Unit
     ) : View(context) {
+
+        init {
+            isFocusable = true
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "8-way directional GPS movement pad. Touch a direction to walk."
+        }
+
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#661E2F42")
             style = Paint.Style.FILL
@@ -543,6 +715,12 @@ class JoystickOverlayController(
         }
         private var activeDx = 0f
         private var activeDy = 0f
+
+        fun reset() {
+            activeDx = 0f
+            activeDy = 0f
+            invalidate()
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -571,7 +749,6 @@ class JoystickOverlayController(
                     val rawDx = event.x - cx
                     val rawDy = cy - event.y
                     val angleDeg = ((Math.toDegrees(atan2(rawDx.toDouble(), rawDy.toDouble())) + 360.0) % 360.0)
-                    // Snap to nearest 45-degree cardinal/diagonal
                     val snappedRad = Math.toRadians((Math.round(angleDeg / 45.0) * 45.0))
                     activeDx = sin(snappedRad).toFloat()
                     activeDy = cos(snappedRad).toFloat()
@@ -581,9 +758,7 @@ class JoystickOverlayController(
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!isAutoLocked()) {
-                        activeDx = 0f
-                        activeDy = 0f
-                        invalidate()
+                        reset()
                     }
                     onRelease()
                     return true

@@ -2,6 +2,7 @@ package com.ghostpin.app.overlay
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -23,8 +24,13 @@ import java.util.Locale
 /**
  * Draggable floating Live Telemetry Debug HUD showing real-time
  * Lat, Lng, Altitude, Accuracy, Speed, Bearing, Update Rate, Mock Flag, and Cooldown.
+ * Clamped to screen bounds with persistent per-orientation positioning.
  */
-class TelemetryHudController(private val context: Context) {
+class TelemetryHudController(
+    private val context: Context,
+    private val onPositionChanged: (isLandscape: Boolean, xFrac: Float, yFrac: Float) -> Unit = { _, _, _ -> },
+    private val initialPositionProvider: (isLandscape: Boolean) -> Pair<Float, Float> = { -1f to -1f }
+) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val handler = Handler(Looper.getMainLooper())
@@ -43,6 +49,7 @@ class TelemetryHudController(private val context: Context) {
         val density = context.resources.displayMetrics.density
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            contentDescription = "GhostPin live telemetry HUD, drag to move"
             setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#DD060A0F"))
@@ -78,35 +85,55 @@ class TelemetryHudController(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val (screenW, screenH) = screenBoundsPx()
+        val isLand = isLandscape()
+        val (savedX, savedY) = initialPositionProvider(isLand)
+        val initX = if (savedX in 0f..1f) (savedX * screenW).toInt() else (16 * density).toInt()
+        val initY = if (savedY in 0f..1f) (savedY * screenH).toInt() else (90 * density).toInt()
+
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (16 * density).toInt()
-            y = (90 * density).toInt()
+            x = initX.coerceIn(0, (screenW - (60 * density).toInt()).coerceAtLeast(0))
+            y = initY.coerceIn(0, (screenH - (60 * density).toInt()).coerceAtLeast(0))
         }
 
-        var initX = 0
-        var initY = 0
+        var initXPos = 0
+        var initYPos = 0
         var touchX = 0f
         var touchY = 0f
         root.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    initX = lp.x
-                    initY = lp.y
+                    initXPos = lp.x
+                    initYPos = lp.y
                     touchX = event.rawX
                     touchY = event.rawY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    lp.x = initX + (event.rawX - touchX).toInt()
-                    lp.y = initY + (event.rawY - touchY).toInt()
+                    val (sw, sh) = screenBoundsPx()
+                    val maxX = (sw - root.width.coerceAtLeast(80)).coerceAtLeast(0)
+                    val maxY = (sh - root.height.coerceAtLeast(60)).coerceAtLeast(0)
+                    lp.x = (initXPos + (event.rawX - touchX).toInt()).coerceIn(0, maxX)
+                    lp.y = (initYPos + (event.rawY - touchY).toInt()).coerceIn(0, maxY)
                     runCatching { windowManager.updateViewLayout(root, lp) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val (sw, sh) = screenBoundsPx()
+                    if (sw > 0 && sh > 0) {
+                        onPositionChanged(
+                            isLandscape(),
+                            (lp.x.toFloat() / sw).coerceIn(0f, 1f),
+                            (lp.y.toFloat() / sh).coerceIn(0f, 1f)
+                        )
+                    }
                     true
                 }
                 else -> false
@@ -164,4 +191,17 @@ class TelemetryHudController(private val context: Context) {
         readoutView = null
         headerView = null
     }
+
+    private fun screenBoundsPx(): Pair<Int, Int> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = windowManager.currentWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
+    private fun isLandscape(): Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 }

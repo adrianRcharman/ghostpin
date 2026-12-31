@@ -11,8 +11,14 @@ import android.widget.RemoteViews
 import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.SpoofStatus
-import com.ghostpin.app.service.SpoofingForegroundService
 import com.ghostpin.app.service.SpoofingStateHolder
+import java.util.Locale
+
+data class WidgetTarget(
+    val name: String,
+    val lat: Double,
+    val lng: Double
+)
 
 class TeleportWidgetProvider : AppWidgetProvider() {
 
@@ -26,33 +32,6 @@ class TeleportWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == ACTION_WIDGET_TELEPORT) {
-            val lat = intent.getDoubleExtra(EXTRA_LAT, 37.7749)
-            val lng = intent.getDoubleExtra(EXTRA_LNG, -122.4194)
-            val name = intent.getStringExtra(EXTRA_NAME).orEmpty()
-            val telemetry = SpoofingStateHolder.telemetry.value
-
-            // If already active within 50m of this favorite, clicking stops spoofing cleanly
-            val alreadyHere = telemetry.status != SpoofStatus.IDLE &&
-                telemetry.targetPin != null &&
-                GeoMath.haversineDistanceMeters(
-                    telemetry.targetPin.lat,
-                    telemetry.targetPin.lng,
-                    lat,
-                    lng
-                ) < 50.0
-
-            if (alreadyHere) {
-                SpoofingForegroundService.sendAction(context, SpoofingForegroundService.ACTION_KILL_SWITCH)
-            } else {
-                SpoofingForegroundService.sendTeleport(context, lat, lng, name, "WIDGET")
-            }
-            refreshAll(context)
-        }
-    }
-
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
         for (id in appWidgetIds) {
@@ -62,11 +41,7 @@ class TeleportWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_WIDGET_TELEPORT = "com.ghostpin.app.WIDGET_TELEPORT"
         const val PREFS_NAME = "ghostpin_widgets"
-        const val EXTRA_LAT = "lat"
-        const val EXTRA_LNG = "lng"
-        const val EXTRA_NAME = "name"
 
         fun saveWidgetTarget(context: Context, appWidgetId: Int, name: String, lat: Double, lng: Double) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -76,14 +51,24 @@ class TeleportWidgetProvider : AppWidgetProvider() {
                 .apply()
         }
 
-        fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+        fun loadWidgetTarget(context: Context, appWidgetId: Int): WidgetTarget? {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val name = prefs.getString("name_$widgetId", "GhostPin") ?: "GhostPin"
-            val lat = prefs.getString("lat_$widgetId", "37.7749")?.toDoubleOrNull() ?: 37.7749
-            val lng = prefs.getString("lng_$widgetId", "-122.4194")?.toDoubleOrNull() ?: -122.4194
+            val lat = prefs.getString("lat_$appWidgetId", null)?.toDoubleOrNull() ?: return null
+            val lng = prefs.getString("lng_$appWidgetId", null)?.toDoubleOrNull() ?: return null
+            if (!lat.isFinite() || !lng.isFinite() || lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
+            val name = prefs.getString("name_$appWidgetId", "GhostPin") ?: "GhostPin"
+            return WidgetTarget(name, lat, lng)
+        }
+
+        fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+            val target = loadWidgetTarget(context, widgetId)
+            val name = target?.name ?: context.getString(R.string.app_name)
+            val lat = target?.lat
+            val lng = target?.lng
 
             val telemetry = SpoofingStateHolder.telemetry.value
-            val isHere = telemetry.status != SpoofStatus.IDLE &&
+            val isHere = lat != null && lng != null &&
+                telemetry.status != SpoofStatus.IDLE &&
                 telemetry.targetPin != null &&
                 GeoMath.haversineDistanceMeters(telemetry.targetPin.lat, telemetry.targetPin.lng, lat, lng) < 50.0
 
@@ -91,7 +76,11 @@ class TeleportWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.widget_title, name)
                 setTextViewText(
                     R.id.widget_subtitle,
-                    if (isHere) "ACTIVE • Tap to Stop" else String.format(java.util.Locale.US, "%.4f, %.4f", lat, lng)
+                    when {
+                        isHere -> "ACTIVE • Tap to Stop"
+                        lat != null && lng != null -> String.format(Locale.US, "%.4f, %.4f", lat, lng)
+                        else -> "Tap to configure"
+                    }
                 )
                 setInt(
                     R.id.widget_icon,
@@ -99,11 +88,10 @@ class TeleportWidgetProvider : AppWidgetProvider() {
                     Color.parseColor(if (isHere) "#00F5C4" else "#94A3B8")
                 )
 
-                val clickIntent = Intent(context, TeleportWidgetProvider::class.java).apply {
-                    action = ACTION_WIDGET_TELEPORT
-                    putExtra(EXTRA_LAT, lat)
-                    putExtra(EXTRA_LNG, lng)
-                    putExtra(EXTRA_NAME, name)
+                // Only pass widgetId (never untrusted coordinates) to internal exported="false" receiver
+                val clickIntent = Intent(context, WidgetActionReceiver::class.java).apply {
+                    action = WidgetActionReceiver.ACTION_TELEPORT_WIDGET
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 }
                 val pi = PendingIntent.getBroadcast(
                     context,

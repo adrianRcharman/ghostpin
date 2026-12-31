@@ -91,21 +91,24 @@ A modern, native **Kotlin + Jetpack Compose** GPS spoofing & route simulation su
 See [docs/AUTOMATION_API.md](docs/AUTOMATION_API.md) for the complete reference.
 
 ### ADB CLI
+*(On Android 8+, explicit `-n com.ghostpin.app/.automation.AutomationBroadcastReceiver` targeting and `api_key` are required.)*
 ```bash
 # Teleport to Tokyo
-adb shell am broadcast -a com.ghostpin.app.ACTION_TELEPORT --ef lat 35.6762 --ef lng 139.6503 --es name "Tokyo"
+adb shell am broadcast -n com.ghostpin.app/.automation.AutomationBroadcastReceiver -a com.ghostpin.app.ACTION_TELEPORT --es api_key "YOUR_KEY" --ef lat 35.6762 --ef lng 139.6503 --es name "Tokyo"
 
 # Change movement speed (km/h)
-adb shell am broadcast -a com.ghostpin.app.ACTION_SET_SPEED --ef speed_kmh 15.0
+adb shell am broadcast -n com.ghostpin.app/.automation.AutomationBroadcastReceiver -a com.ghostpin.app.ACTION_SET_SPEED --es api_key "YOUR_KEY" --ef speed_kmh 15.0
 
 # Emergency Kill Stop (restore real GPS)
-adb shell am broadcast -a com.ghostpin.app.ACTION_STOP_MOCK
+adb shell am broadcast -n com.ghostpin.app/.automation.AutomationBroadcastReceiver -a com.ghostpin.app.ACTION_STOP_MOCK --es api_key "YOUR_KEY"
 ```
 
 ### Python Remote Script
 ```bash
+export GHOSTPIN_TOKEN="your_token"
 python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 status
 python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 teleport 48.8566 2.3522 --name "Paris"
+python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 route-start 1 --loop LOOP
 python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 stop
 ```
 

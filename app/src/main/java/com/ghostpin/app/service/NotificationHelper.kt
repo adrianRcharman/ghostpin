@@ -12,17 +12,22 @@ import com.ghostpin.app.MainActivity
 import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.CoordinateParser
 import com.ghostpin.app.domain.math.GeoMath
+import com.ghostpin.app.domain.model.SpeedUnit
 import com.ghostpin.app.domain.model.SpoofStatus
 import com.ghostpin.app.domain.model.TelemetrySnapshot
+import java.util.Locale
 
 object NotificationHelper {
 
     const val CHANNEL_SPOOF = "ghostpin_spoof_active"
     const val CHANNEL_STEALTH = "ghostpin_system_sync"
     const val CHANNEL_RECORDER = "ghostpin_gps_recorder"
+    const val CHANNEL_LOCAL_API = "ghostpin_local_api"
+
     const val NOTIFICATION_ID_SPOOF = 1001
     const val NOTIFICATION_ID_RECORDER = 1002
     const val NOTIFICATION_ID_RESUME_PROMPT = 1003
+    const val NOTIFICATION_ID_LOCAL_API = 1004
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -57,9 +62,19 @@ object NotificationHelper {
             setShowBadge(false)
         }
 
+        val apiChannel = NotificationChannel(
+            CHANNEL_LOCAL_API,
+            "Local API Server",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Embedded HTTP & WebSocket remote control server"
+            setShowBadge(false)
+        }
+
         nm.createNotificationChannel(spoofChannel)
         nm.createNotificationChannel(stealthChannel)
         nm.createNotificationChannel(recorderChannel)
+        nm.createNotificationChannel(apiChannel)
     }
 
     fun showResumeFallbackNotification(context: Context, label: String, lat: Double, lng: Double) {
@@ -90,7 +105,8 @@ object NotificationHelper {
     fun buildSpoofNotification(
         context: Context,
         snapshot: TelemetrySnapshot,
-        discreetMode: Boolean
+        discreetMode: Boolean,
+        speedUnit: SpeedUnit = SpeedUnit.KMH
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             context,
@@ -101,29 +117,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val isPaused = snapshot.status == SpoofStatus.PAUSED || snapshot.status == SpoofStatus.ROUTE_PAUSED
-        val toggleActionIntent = PendingIntent.getService(
-            context,
-            1,
-            Intent(context, SpoofingForegroundService::class.java).apply {
-                action = if (isPaused) {
-                    SpoofingForegroundService.ACTION_RESUME
-                } else {
-                    SpoofingForegroundService.ACTION_PAUSE
-                }
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stopIntent = PendingIntent.getService(
-            context,
-            2,
-            Intent(context, SpoofingForegroundService::class.java).apply {
-                action = SpoofingForegroundService.ACTION_KILL_SWITCH
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
+        // Discreet stealth mode omits Pause/Stop actions & uses generic system sync copy
         if (discreetMode) {
             return NotificationCompat.Builder(context, CHANNEL_STEALTH)
                 .setSmallIcon(R.drawable.ic_stealth_sync)
@@ -134,14 +128,31 @@ object NotificationHelper {
                 .setSilent(true)
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setContentIntent(openIntent)
-                .addAction(
-                    0,
-                    if (isPaused) "Resume" else "Pause",
-                    toggleActionIntent
-                )
-                .addAction(0, "Stop", stopIntent)
                 .build()
         }
+
+        val isPaused = snapshot.status == SpoofStatus.PAUSED || snapshot.status == SpoofStatus.ROUTE_PAUSED
+        val toggleActionIntent = PendingIntent.getBroadcast(
+            context,
+            101,
+            Intent(context, NotificationActionReceiver::class.java).apply {
+                action = if (isPaused) {
+                    NotificationActionReceiver.ACTION_RESUME
+                } else {
+                    NotificationActionReceiver.ACTION_PAUSE
+                }
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = PendingIntent.getBroadcast(
+            context,
+            102,
+            Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_KILL_SWITCH
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val coords = snapshot.actualEmitted ?: snapshot.targetPin
         val title = when (snapshot.status) {
@@ -151,14 +162,14 @@ object NotificationHelper {
             else -> if (snapshot.pinName.isNotBlank()) "GhostPin • ${snapshot.pinName}" else "GhostPin Active"
         }
 
-        val speedKmh = snapshot.speedMps * 3.6
+        val speedDisplay = speedUnit.fromKmh(snapshot.speedMps * 3.6)
         val coordsText = coords?.let { CoordinateParser.formatDecimal(it, 5) } ?: "Waiting for fix..."
         val cooldownText = if (snapshot.cooldownRemainingSeconds > 0) {
             " • CD ${GeoMath.formatDuration(snapshot.cooldownRemainingSeconds)}"
         } else {
             ""
         }
-        val contentText = "$coordsText • ${String.format(java.util.Locale.US, "%.1f", speedKmh)} km/h$cooldownText"
+        val contentText = "$coordsText • ${String.format(Locale.US, "%.1f", speedDisplay)} ${speedUnit.suffix}$cooldownText"
 
         return NotificationCompat.Builder(context, CHANNEL_SPOOF)
             .setSmallIcon(R.drawable.ic_tile_ghostpin)

@@ -31,6 +31,10 @@ object MapsLinkParser {
 
     fun isShortenedMapsUrl(input: String): Boolean = SHORT_HOST_REGEX.containsMatchIn(input)
 
+    /** Extracts the matched shortened Maps URL directly (prevents regex-mismatch SSRF). */
+    fun extractShortenedMapsUrl(input: String): String? =
+        SHORT_HOST_REGEX.find(input)?.value?.trimEnd('.', ',', ')', '>')
+
     fun extractFirstUrl(input: String): String? = URL_REGEX.find(input)?.value?.trimEnd('.', ',', ')', '>')
 
     fun parse(rawInput: String): ParsedMapLocation? {

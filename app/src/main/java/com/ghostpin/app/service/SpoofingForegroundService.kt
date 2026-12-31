@@ -52,6 +52,7 @@ class SpoofingForegroundService : LifecycleService() {
     private val settingsStore: SettingsStore by inject()
     private val historyRepository: HistoryRepository by inject()
     private val routesRepository: RoutesRepository by inject()
+    private val favoritesRepository: com.ghostpin.app.domain.ports.FavoritesRepository by inject()
     private val elevationProvider: ElevationProvider by inject()
     private val ipGeoProvider: IpGeoProvider by inject()
 
@@ -111,10 +112,51 @@ class SpoofingForegroundService : LifecycleService() {
             },
             onClose = {
                 SpoofingStateHolder.setJoystickVisible(false)
+            },
+            onQuickFavoriteSelected = { fav ->
+                val pin = GeoPoint(fav.lat, fav.lng, fav.alt)
+                lifecycleScope.launch {
+                    handleStartOutcome(coordinator.startOrTeleport(pin, fav.name, "JOYSTICK_FAV"), pin, isRoute = false)
+                }
+            },
+            loadFavorites = { favoritesRepository.getAll() },
+            onPositionChanged = { isLandscape, xFrac, yFrac ->
+                lifecycleScope.launch {
+                    settingsStore.update {
+                        if (isLandscape) it.copy(joystickLandscapeX = xFrac, joystickLandscapeY = yFrac)
+                        else it.copy(joystickPortraitX = xFrac, joystickPortraitY = yFrac)
+                    }
+                }
+            },
+            initialPositionProvider = { isLandscape ->
+                val s = coordinator.settings
+                if (isLandscape) s.joystickLandscapeX to s.joystickLandscapeY
+                else s.joystickPortraitX to s.joystickPortraitY
             }
         )
 
-        hudOverlay = TelemetryHudController(this)
+        lifecycleScope.launch {
+            favoritesRepository.observeAll().collect { favs ->
+                joystickOverlay.setFavorites(favs)
+            }
+        }
+
+        hudOverlay = TelemetryHudController(
+            context = this,
+            onPositionChanged = { isLandscape, xFrac, yFrac ->
+                lifecycleScope.launch {
+                    settingsStore.update {
+                        if (isLandscape) it.copy(hudLandscapeX = xFrac, hudLandscapeY = yFrac)
+                        else it.copy(hudPortraitX = xFrac, hudPortraitY = yFrac)
+                    }
+                }
+            },
+            initialPositionProvider = { isLandscape ->
+                val s = coordinator.settings
+                if (isLandscape) s.hudLandscapeX to s.hudLandscapeY
+                else s.hudPortraitX to s.hudPortraitY
+            }
+        )
 
         // Mirror provider diagnostics into process-wide state holder for DiagnosticsScreen
         lifecycleScope.launch {
@@ -422,7 +464,8 @@ class SpoofingForegroundService : LifecycleService() {
                 targetPin = coordinator.currentBasePin,
                 pinName = coordinator.currentPinName
             ),
-            coordinator.settings.discreetNotification
+            coordinator.settings.discreetNotification,
+            coordinator.settings.speedUnit
         )
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -458,7 +501,8 @@ class SpoofingForegroundService : LifecycleService() {
                 NotificationHelper.buildSpoofNotification(
                     this,
                     snapshot,
-                    coordinator.settings.discreetNotification
+                    coordinator.settings.discreetNotification,
+                    coordinator.settings.speedUnit
                 )
             )
         }
