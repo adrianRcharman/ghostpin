@@ -42,6 +42,8 @@ import kotlin.math.sin
 class JoystickOverlayController(
     private val context: Context,
     private val onCycleSpeedPreset: () -> Unit,
+    private val onToggleCompass: (Boolean) -> Unit,
+    private val onToggleMode: (JoystickMode) -> Unit,
     private val onEmergencyStop: () -> Unit,
     private val onClose: () -> Unit
 ) {
@@ -56,6 +58,7 @@ class JoystickOverlayController(
     private var lockChip: TextView? = null
     private var sprintChip: TextView? = null
     private var compassChip: TextView? = null
+    private var modeChip: TextView? = null
 
     private var currentSizeDp = 150
     private var activeOpacity = 0.92f
@@ -110,14 +113,19 @@ class JoystickOverlayController(
             wakeAlpha()
             compassMode = !compassMode
             updateCompassChip()
+            onToggleCompass(compassMode)
         }
         compassChip = compassBtn
 
-        val modeBtn = createChip(if (currentMode == JoystickMode.ANALOG) "D" else "A", "#CBD5E1") {
+        lateinit var modeBtn: TextView
+        modeBtn = createChip(if (currentMode == JoystickMode.ANALOG) "D" else "A", "#CBD5E1") {
             wakeAlpha()
             currentMode = if (currentMode == JoystickMode.ANALOG) JoystickMode.DPAD else JoystickMode.ANALOG
+            modeBtn.text = if (currentMode == JoystickMode.ANALOG) "D" else "A"
             rebuildPadView()
+            onToggleMode(currentMode)
         }
+        modeChip = modeBtn
 
         val closeBtn = createChip("✕", "#F87171") {
             hide()
@@ -243,6 +251,7 @@ class JoystickOverlayController(
             if (rootView == null) return@post
             speedChip?.text = speedPreset.shortLabel
             updateCompassChip()
+            modeChip?.text = if (currentMode == JoystickMode.ANALOG) "D" else "A"
             if (sizeChanged || modeChanged) {
                 rebuildPadView()
             }

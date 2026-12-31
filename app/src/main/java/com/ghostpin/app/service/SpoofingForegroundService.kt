@@ -84,6 +84,16 @@ class SpoofingForegroundService : LifecycleService() {
                 }
                 pushOverlayConfigs()
             },
+            onToggleCompass = { enabled ->
+                lifecycleScope.launch {
+                    app.settingsRepository.update { it.copy(compassModeEnabled = enabled) }
+                }
+            },
+            onToggleMode = { mode ->
+                lifecycleScope.launch {
+                    app.settingsRepository.update { it.copy(joystickMode = mode) }
+                }
+            },
             onEmergencyStop = {
                 performKillSwitch()
             },
