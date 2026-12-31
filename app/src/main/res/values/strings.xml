@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GhostPin</string>
+    <string name="qs_tile_label">GhostPin</string>
+    <string name="widget_name">GhostPin 1-Tap Teleport</string>
+    <string name="widget_description">Instantly teleport to a saved favorite or toggle spoofing</string>
+    <string name="notification_channel_spoof">Active Spoofing</string>
+    <string name="notification_channel_spoof_desc">Controls active mock GPS simulation and emergency stop</string>
+    <string name="notification_channel_stealth">System Sync</string>
+    <string name="notification_channel_stealth_desc">Background synchronization status</string>
+    <string name="notification_channel_recorder">GPS Recording</string>
+    <string name="notification_channel_recorder_desc">Active real GPS path recording status</string>
+</resources>

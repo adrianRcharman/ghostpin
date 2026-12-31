@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Background ring -->
+    <path
+        android:fillColor="#16232E"
+        android:pathData="M54,54m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0" />
+    <!-- Outer radar ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00D4AA"
+        android:strokeWidth="2.5"
+        android:strokeAlpha="0.55"
+        android:pathData="M54,54m-30,0a30,30 0,1 1,60 0a30,30 0,1 1,-60 0" />
+    <!-- Pin body -->
+    <path
+        android:fillColor="#00D4AA"
+        android:pathData="M54,24 C41.8,24 32,33.8 32,46 C32,62.5 54,84 54,84 C54,84 76,62.5 76,46 C76,33.8 66.2,24 54,24 Z" />
+    <!-- Inner cutout -->
+    <path
+        android:fillColor="#0B1117"
+        android:pathData="M54,46m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <!-- Subtle inner signal dot -->
+    <path
+        android:fillColor="#00F5C4"
+        android:pathData="M54,46m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>
