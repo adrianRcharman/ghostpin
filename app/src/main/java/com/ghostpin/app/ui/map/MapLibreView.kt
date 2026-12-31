@@ -1,6 +1,9 @@
 package com.ghostpin.app.ui.map
 
+import android.annotation.SuppressLint
 import android.graphics.Color
+import android.graphics.PointF
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,9 +22,11 @@ import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.data.db.HistoryEntity
 import com.ghostpin.app.data.remote.MapStyles
 import com.ghostpin.app.domain.math.GeoJsonBuilder
+import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.GeoPoint
 import com.ghostpin.app.domain.model.MapLayerType
 import com.ghostpin.app.domain.model.RoutePoint
+import kotlin.math.hypot
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -109,7 +114,12 @@ fun GhostPinMapView(
     controller: MapController,
     onMapTap: (GeoPoint) -> Unit,
     onMapLongPress: (GeoPoint) -> Unit,
-    onFavoriteTap: (FavoriteEntity) -> Unit = {}
+    onFavoriteTap: (FavoriteEntity) -> Unit = {},
+    routeEditorMode: Boolean = false,
+    onWaypointDragStart: (Int) -> Unit = {},
+    onWaypointDrag: (Int, GeoPoint) -> Unit = { _, _ -> },
+    onWaypointDragEnd: () -> Unit = {},
+    onInsertWaypointOnSegment: (Int, GeoPoint) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -117,6 +127,11 @@ fun GhostPinMapView(
     val currentOnTap by rememberUpdatedState(onMapTap)
     val currentOnLongPress by rememberUpdatedState(onMapLongPress)
     val currentOnFavoriteTap by rememberUpdatedState(onFavoriteTap)
+    val currentRouteEditorMode by rememberUpdatedState(routeEditorMode)
+    val currentOnWpDragStart by rememberUpdatedState(onWaypointDragStart)
+    val currentOnWpDrag by rememberUpdatedState(onWaypointDrag)
+    val currentOnWpDragEnd by rememberUpdatedState(onWaypointDragEnd)
+    val currentOnInsertWp by rememberUpdatedState(onInsertWaypointOnSegment)
     val currentSelectedPin by rememberUpdatedState(selectedPin)
     val currentActivePin by rememberUpdatedState(activePin)
     val currentGeofence by rememberUpdatedState(geofenceRadiusMeters)
@@ -230,9 +245,67 @@ fun GhostPinMapView(
         )
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     AndroidView(
         modifier = modifier,
         factory = {
+            var draggingIdx = -1
+            val density = context.resources.displayMetrics.density
+            val dragHitRadiusPx = 32f * density
+            val segmentHitRadiusPx = 22f * density
+
+            mapView.setOnTouchListener { _, event ->
+                val map = mapInstance ?: return@setOnTouchListener false
+                if (!currentRouteEditorMode || currentWaypoints.isEmpty()) {
+                    if (draggingIdx != -1) {
+                        draggingIdx = -1
+                        map.uiSettings.isScrollGesturesEnabled = true
+                        currentOnWpDragEnd()
+                    }
+                    return@setOnTouchListener false
+                }
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val hit = currentWaypoints.indices.minByOrNull { idx ->
+                            val wp = currentWaypoints[idx]
+                            val sp = map.projection.toScreenLocation(LatLng(wp.lat, wp.lng))
+                            hypot(event.x - sp.x, event.y - sp.y)
+                        }
+                        if (hit != null) {
+                            val wp = currentWaypoints[hit]
+                            val sp = map.projection.toScreenLocation(LatLng(wp.lat, wp.lng))
+                            if (hypot(event.x - sp.x, event.y - sp.y) <= dragHitRadiusPx) {
+                                draggingIdx = hit
+                                map.uiSettings.isScrollGesturesEnabled = false
+                                currentOnWpDragStart(hit)
+                                return@setOnTouchListener true
+                            }
+                        }
+                        false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (draggingIdx >= 0) {
+                            val ll = map.projection.fromScreenLocation(PointF(event.x, event.y))
+                            currentOnWpDrag(draggingIdx, GeoPoint(ll.latitude, ll.longitude))
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (draggingIdx >= 0) {
+                            draggingIdx = -1
+                            map.uiSettings.isScrollGesturesEnabled = true
+                            currentOnWpDragEnd()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+
             mapView.getMapAsync { map ->
                 mapInstance = map
                 controller.map = map
@@ -245,6 +318,24 @@ fun GhostPinMapView(
                 map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(initial.lat, initial.lng), 13.0))
 
                 map.addOnMapClickListener { latLng ->
+                    val tapPoint = GeoPoint(latLng.latitude, latLng.longitude)
+                    if (currentRouteEditorMode && currentWaypoints.size >= 2) {
+                        val tapScreen = map.projection.toScreenLocation(latLng)
+                        val nearExisting = currentWaypoints.any { wp ->
+                            val sp = map.projection.toScreenLocation(LatLng(wp.lat, wp.lng))
+                            hypot(tapScreen.x - sp.x, tapScreen.y - sp.y) <= dragHitRadiusPx
+                        }
+                        if (!nearExisting) {
+                            val proj = GeoMath.nearestSegmentInsertion(tapPoint, currentWaypoints)
+                            if (proj != null) {
+                                val projScreen = map.projection.toScreenLocation(LatLng(proj.projectedPoint.lat, proj.projectedPoint.lng))
+                                if (hypot(tapScreen.x - projScreen.x, tapScreen.y - projScreen.y) <= segmentHitRadiusPx) {
+                                    currentOnInsertWp(proj.insertIndex, proj.projectedPoint)
+                                    return@addOnMapClickListener true
+                                }
+                            }
+                        }
+                    }
                     if (currentShowFavorites) {
                         val screenPt = map.projection.toScreenLocation(latLng)
                         val hit = runCatching {
@@ -257,7 +348,7 @@ fun GhostPinMapView(
                             return@addOnMapClickListener true
                         }
                     }
-                    currentOnTap(GeoPoint(latLng.latitude, latLng.longitude))
+                    currentOnTap(tapPoint)
                     true
                 }
                 map.addOnMapLongClickListener { latLng ->

@@ -50,11 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostpin.app.R
 import com.ghostpin.app.automation.LocalApiForegroundService
 import com.ghostpin.app.data.db.ScheduleEntity
 import com.ghostpin.app.service.SpoofingStateHolder
@@ -75,6 +77,7 @@ fun AutomationScreen(
     val settings by viewModel.settings.collectAsState()
     val schedules by viewModel.schedules.collectAsState()
     val routes by viewModel.routes.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
     val serverRunning by SpoofingStateHolder.localServerRunning.collectAsState()
     val serverUrl by SpoofingStateHolder.localServerUrl.collectAsState()
     val tlsFingerprint by SpoofingStateHolder.localServerTlsFingerprint.collectAsState()
@@ -99,7 +102,7 @@ fun AutomationScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Automation & Power APIs", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.auto_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         // 1. Local HTTP(S) / WebSocket API Server (#7, #16, #33, #61)
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -110,11 +113,11 @@ fun AutomationScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Local HTTP(S) / WebSocket Server", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.auto_local_api_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
                             if (serverRunning) {
                                 "Running: $serverUrl${if (mdnsActive) " • mDNS _ghostpin._tcp" else ""}"
-                            } else "Stopped • Bearer token required",
+                            } else stringResource(R.string.auto_local_api_stopped),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (serverRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -153,7 +156,7 @@ fun AutomationScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Allow LAN access (0.0.0.0 + mDNS)", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.auto_lan_access), style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = settings.localApiBindAll,
                         onCheckedChange = { viewModel.updateLocalApiConfig(bindAll = it) }
@@ -165,7 +168,7 @@ fun AutomationScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Enable HTTPS / TLS (self-signed)", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.auto_enable_tls), style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = settings.localApiTlsEnabled,
                         onCheckedChange = { viewModel.updateLocalApiConfig(tlsEnabled = it) }
@@ -188,7 +191,7 @@ fun AutomationScreen(
                     OutlinedButton(onClick = viewModel::rotateLocalApiToken) {
                         Icon(Icons.Default.Key, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Rotate Token")
+                        Text(stringResource(R.string.auto_rotate_token))
                     }
                     if (settings.localApiToken.isNotBlank()) {
                         OutlinedButton(onClick = {
@@ -197,14 +200,14 @@ fun AutomationScreen(
                         }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Copy Token")
+                            Text(stringResource(R.string.auto_copy_token))
                         }
                     }
                     if (serverRunning && settings.localApiToken.isNotBlank()) {
                         OutlinedButton(onClick = { showQrDialog = true }) {
                             Icon(Icons.Default.QrCode, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("QR Pair")
+                            Text(stringResource(R.string.auto_qr_pair))
                         }
                     }
                 }
@@ -226,9 +229,9 @@ fun AutomationScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Tasker / MacroDroid / ADB API", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.auto_broadcast_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (settings.automationBroadcastEnabled) "Enabled (API key required)" else "Disabled by default for security",
+                            if (settings.automationBroadcastEnabled) stringResource(R.string.auto_broadcast_enabled) else stringResource(R.string.auto_broadcast_disabled),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -310,23 +313,24 @@ fun AutomationScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Scheduled Spoofing (${schedules.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.auto_schedules_title, schedules.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Button(onClick = { showAddSchedule = true }) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Add")
+                        Text(stringResource(R.string.action_add))
                     }
                 }
 
                 if (schedules.isEmpty()) {
                     Text(
-                        "Automatically switch coordinates, start a route, or stop spoofing at specific times of day.",
+                        stringResource(R.string.auto_schedules_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     schedules.forEach { sched ->
                         val routeName = sched.routeId?.let { id -> routes.firstOrNull { it.id == id }?.name }
+                        val playlistName = sched.playlistId?.let { id -> playlists.firstOrNull { it.playlist.id == id }?.playlist?.name }
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -342,6 +346,7 @@ fun AutomationScreen(
                                     val detail = when (sched.actionType) {
                                         "START_PIN" -> " (${String.format(Locale.US, "%.4f, %.4f", sched.targetLat, sched.targetLng)})"
                                         "START_ROUTE" -> " (${routeName ?: "No route linked"})"
+                                        "START_PLAYLIST" -> " (${playlistName ?: "No playlist linked"})"
                                         else -> ""
                                     }
                                     Text(
@@ -376,7 +381,7 @@ fun AutomationScreen(
         val qrBitmap = remember(payload) { generateQrBitmap(payload, 512) }
         AlertDialog(
             onDismissRequest = { showQrDialog = false },
-            title = { Text("Pair Remote Client") },
+            title = { Text(stringResource(R.string.auto_pair_title)) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     qrBitmap?.let {
@@ -402,11 +407,12 @@ fun AutomationScreen(
         var latText by remember { mutableStateOf(settings.lastLat.toString()) }
         var lngText by remember { mutableStateOf(settings.lastLng.toString()) }
         var selectedRouteId by remember { mutableStateOf(routes.firstOrNull()?.id) }
+        var selectedPlaylistId by remember { mutableStateOf(playlists.firstOrNull()?.playlist?.id) }
         var daysMask by remember { mutableIntStateOf(0b0011111) }
 
         AlertDialog(
             onDismissRequest = { showAddSchedule = false },
-            title = { Text("Add Spoof Schedule") },
+            title = { Text(stringResource(R.string.auto_add_schedule_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Label") }, singleLine = true)
@@ -424,8 +430,8 @@ fun AutomationScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("START_PIN" to "Teleport", "START_ROUTE" to "Route", "STOP" to "Kill Stop").forEach { (act, lbl) ->
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("START_PIN" to "Teleport", "START_ROUTE" to "Route", "START_PLAYLIST" to "Playlist", "STOP" to "Kill Stop").forEach { (act, lbl) ->
                             FilterChip(selected = actionType == act, onClick = { actionType = act }, label = { Text(lbl, fontSize = 11.sp) })
                         }
                     }
@@ -445,6 +451,21 @@ fun AutomationScreen(
                                         selected = selectedRouteId == rt.id,
                                         onClick = { selectedRouteId = rt.id },
                                         label = { Text(rt.name, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (actionType == "START_PLAYLIST") {
+                        if (playlists.isEmpty()) {
+                            Text("Create a playlist first on the Routes tab.", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                        } else {
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                playlists.forEach { plw ->
+                                    FilterChip(
+                                        selected = selectedPlaylistId == plw.playlist.id,
+                                        onClick = { selectedPlaylistId = plw.playlist.id },
+                                        label = { Text(plw.playlist.name, fontSize = 11.sp) }
                                     )
                                 }
                             }
@@ -475,6 +496,10 @@ fun AutomationScreen(
                         Toast.makeText(context, "Select a saved route", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
+                    if (actionType == "START_PLAYLIST" && selectedPlaylistId == null) {
+                        Toast.makeText(context, "Select a playlist", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
                     viewModel.addSchedule(
                         ScheduleEntity(
                             name = name.ifBlank { "Schedule" },
@@ -486,6 +511,7 @@ fun AutomationScreen(
                             targetLng = lng ?: settings.lastLng,
                             targetName = name,
                             routeId = if (actionType == "START_ROUTE") selectedRouteId else null,
+                            playlistId = if (actionType == "START_PLAYLIST") selectedPlaylistId else null,
                             enabled = true
                         )
                     )

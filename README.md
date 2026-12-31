@@ -4,75 +4,42 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-00D4AA.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-38BDF8.svg)]()
 
-A modern, native **Kotlin + Jetpack Compose** GPS spoofing & route simulation suite for Android requiring **no root** (uses Android Developer Options Mock Location API + Play Services Fused Mock Mode). Built with **MapLibre**, **Room**, **DataStore**, **Ktor CIO**, and **Material 3 OLED True Black** theming.
+A modern, native **Kotlin + Jetpack Compose** GPS spoofing & route simulation suite for Android requiring **no root** (uses Android Developer Options Mock Location API + Play Services Fused Mock Mode). Built with **MapLibre**, **Room v3**, **DataStore**, **Koin**, **Ktor CIO**, **Wear OS**, and **Material 3 OLED True Black / High-Contrast** theming.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the MVVM + Ports & Adapters overview and [docs/AUTOMATION_API.md](docs/AUTOMATION_API.md) for automation and remote control APIs.
 
 ---
 
-## Features (Full Pro Suite — 58/58 Spec Implemented)
+## Highlights & Capabilities
 
-### 1. Platform & Spoofing Engine
-- Native Android support (`minSdk 26`, `targetSdk 35`)
-- Standard **No-Root Mock Location** via Developer Options (`GPS_PROVIDER`, `NETWORK_PROVIDER`, API 31+ `FUSED_PROVIDER`, and `FusedLocationProviderClient` mock mode)
-- Built-in **Use-Case Quick Presets** (`Privacy`, `Dev & QA`, `Gaming`, `Geo-Test`, `Route Sim`)
+### Core Engine, Maps & Offline Tiles
+- **No-Root Mock Location** across `GPS_PROVIDER`, `NETWORK_PROVIDER`, API 31+ `FUSED_PROVIDER`, and Play Services Fused Mock Mode.
+- **MapLibre Native** with zero API keys (Standard OSM, Dark Vector, Satellite, Terrain) + custom self-hosted OSRM, Nominatim/Photon, and Open-Meteo Elevation endpoints.
+- **Local Loopback Tile Server (`127.0.0.1`)** streaming offline **`.mbtiles`** (SQLite read-only with TMS-to-XYZ Y flip) and **`.pmtiles` v3** archives (Hilbert byte-range reader) with auto-generated TileJSON & MapLibre style JSON.
+- **MapLibre Offline Region Caching**, geofence rings, favorites overlay, and history trail overlay.
 
-### 2. Map Engine & Pin Controls
-- **OpenStreetMap / MapLibre** (100% free, zero API keys required)
-- Tap / long-press pin drop (long-press teleports instantly)
-- **Address & Place Search** powered by Nominatim
-- **Manual Lat/Lng Input** supporting Decimal, DMS (`37°46'29.6"N 122°25'09.8"W`), and DDM
-- **Paste Maps URL / Geo URI** (Google Maps, `maps.app.goo.gl` redirects, Apple Maps, OpenStreetMap, `geo:`)
-- **Share-from-Google-Maps Intent** (`ACTION_SEND` + `ACTION_VIEW`)
-- **Random Location in Radius** (area-uniform random coordinate generator)
-- **4 Map Layers**: Standard OSM, Dark Vector (OpenFreeMap), Satellite (Esri World Imagery), Terrain (OpenTopoMap)
-- **Geofence / Radius Circle Overlay** (`100m`, `500m`, `1km`, `5km`, `25km`)
-- **Offline Map Tile Caching** via MapLibre `OfflineManager`
+### Routes, Playlists & QA Session Recording
+- **Interactive Route Editor** with direct on-map **waypoint dragging** (debounced OSRM re-snap + single undo snapshot per gesture), **mid-segment polyline insertion**, reorder, reverse, per-waypoint pause/speed overrides, and undo/redo.
+- **Multi-Route Playlists & Chained Daily Itineraries** (`TELEPORT`, `ROUTE`, `PATROL`, `WAIT`) stored in Room v3 with loop/stop modes, live notification progress, scheduler integration, and REST/WS API endpoints.
+- **Multi-Format Geo Codecs**: Import/export **GPX 1.1** (including timestamp-preserving replay), **KML/KMZ**, **GeoJSON**, **TCX**, and **CSV**.
+- **Real GPS Path Recorder** (foreground service) & **Spoofed Session QA Recorder** capturing every injected `RealisticFix` with **NMEA 0183** (`$GPGGA`, `$GPRMC`, `$GPVTG` + XOR checksums) and **GPX 1.1** export plus deterministic replay.
+- **Custom Use-Case Profiles** & **Geofence Patrol** autonomous roaming.
 
-### 3. Movement, Joystick & Routes
-- **Floating On-Screen Joystick Overlay** (`TYPE_APPLICATION_OVERLAY`, native Canvas)
-- Customizable **size**, **active opacity**, **idle auto-fade**, and **Auto-Walk Lock**
-- **Analog Thumbstick / 8-Way D-Pad** toggle + **Compass Heading Mode**
-- **Speed Presets** (`Walk`, `Jog`, `Bike`, `Drive`) + live slider (`km/h` or `mph`)
-- **Hold-to-Sprint Boost** (`2x` speed multiplier while held)
-- **Point-to-Point Direct Move** ("Walk Here") & **Multi-Waypoint Route Builder**
-- **Snap-to-Roads Real Street Routing** via free **OSRM** (`foot`, `cycling`, `driving`)
-- **Loop Modes**: `Stop at End`, `Loop`, `Ping-Pong`
-- **Pause/Resume & Interactive 0–100% Route Scrubbing**
-- **Realistic Turn Slowdowns & Intersection Stop Pauses**
-- **GPX 1.1 Import & Export** (`<trkpt>`, `<rtept>`, `<wpt>`)
-- **Real GPS Path Recorder** for saving actual walks/drives as mock replay routes
+### Floating Overlays, Widgets, Diagnostics & Accessibility
+- **Floating Joystick Overlay** with Analog / 8-Way D-Pad modes, Compass Heading, Auto-Walk Lock, 2× Sprint, collapsible mini-bubble, **1-thumb Radial Quick-Favorites Wheel** (with TalkBack list fallback), and toggleable **haptic feedback**.
+- **Floating Telemetry HUD** with coordinates, speed, bearing, accuracy, mock status, cooldown, **rate-limited reverse-geocoded street/city line** (`≥150m` move gate reusing `NominatimClient` cache/throttle), and **cumulative session distance & elapsed timer**.
+- **Provider Health & Diagnostics Screen** with per-provider latency/error metrics and redacted report copy.
+- **Multi-Pin & 1-Tap Material You Widgets**, **Dynamic App Shortcuts**, and live **Quick Settings Tile**.
+- **Full Localization & RTL Support**: `en`, `es`, `de`, `fr`, `ja` strings and `<plurals>` enforced by `lintDebug` (`MissingTranslation` as error), plus OLED True Black & **High-Contrast** themes.
 
-### 4. Realism, Physics & Stability
-- **Correlated GPS Jitter / Micro-Drift** (Ornstein-Uhlenbeck motion inside configurable radius)
-- **Auto Terrain Altitude + Noise** via free **Open-Meteo Elevation API**
-- **Fluctuating Accuracy Radius** (e.g. `3m–12m`) + realistic vertical/speed/bearing accuracies
-- **True Bearing & Velocity Vector Injection**
-- **Custom Polling / Update Rate** (`200ms` to `2500ms`, quick chips for `250/500/1000/2000ms`)
-- **Persistent Foreground Service** + `PARTIAL_WAKE_LOCK` + **1-Tap Battery/Doze Exemption Helper**
-- **Auto-Resume After Reboot** (`BOOT_COMPLETED`)
-- **Instant Emergency Kill Switch** (clears test providers and restores real GPS immediately)
+### Security, Encrypted Backups & Automation
+- **Encrypted `.gpbackup` (AES-256-GCM)** backup/restore with selective category export, secret redaction, and Merge vs. Replace restore (including playlists & foreign-key ID remapping).
+- **Local HTTP(S) / WebSocket API Server** with required Bearer token, constant-time comparison, Host/Origin CSRF defenses, optional **self-signed TLS/HTTPS**, **mDNS (`_ghostpin._tcp`)** discovery, **QR code pairing**, upgraded **Leaflet interactive slippy street map + desktop route drawing** Web Remote (with offline `<canvas>` fallback), and Python CLI (`scripts/ghostpin_remote.py`).
+- **Native Tasker & MacroDroid Plugin UI** (`EDIT_SETTING`, `FIRE_SETTING`, `EDIT_CONDITION`, `QUERY_CONDITION`) exposing live `%ghostpin_*` variables while respecting explicit automation opt-in.
+- **DST-Safe Scheduled Spoofing** (`java.time.ZonedDateTime`) supporting Teleports, Routes, Playlists, and Stop actions.
 
-### 5. Safety, Cooldown & Stealth
-- **Smart Teleport Cooldown Timer** (distance-tiered countdown up to 2h max)
-- **Distance & Real Travel-Time Calculator** (Walk / Drive / Train / Flight)
-- **Persistent Notification** with quick Pause/Resume & Kill Stop buttons
-- **Discreet / Stealth Mode** (disguises notification as *"System Sync Service"* with `VISIBILITY_SECRET`)
-- **VPN / IP-Location Mismatch Warning** (compares public IP country via `ipwho.is` against reverse-geocoded spoof country)
-
-### 6. Bookmarks, Widgets & UX
-- **Favorites with Custom Folders, Color Dots & Tags**
-- **Full Location & Route History Log** with timestamps, jump distance, and 1-tap re-teleport
-- **Saved Route Library** (play, export GPX, delete)
-- **Android Quick Settings Tile** (`GhostPin`)
-- **Home Screen 1-Tap Teleport Widgets** (bind each widget to any Favorite or Last Active Pin)
-- **JSON Backup & Restore** (folders, favorites, routes, schedules, history, settings)
-- **OLED True-Black (`#000000`) & Material You Dynamic Color** theme
-
-### 7. Automation & Power-User APIs
-- **Tasker / MacroDroid Broadcast Intents API**
-- **ADB Command-Line Control** (`adb shell am broadcast ...`)
-- **Embedded Local HTTP / WebSocket Server** (`Ktor CIO`) with built-in **Web Remote Controller** at `/`
-- **Time-Based Scheduled Spoofing** (`AlarmManager` with exact/inexact fallback)
-- **Floating Live Telemetry Debug HUD**
+### Wear OS Companion (`:wear`)
+- Optional **Wear OS Tile & Compose Companion App** communicating over the Wearable Data Layer API with live status/speed, Emergency Kill Switch, Pause/Resume toggle, Speed preset cycling, and 1-tap teleport for top 4 favorites.
 
 ---
 
@@ -80,61 +47,46 @@ A modern, native **Kotlin + Jetpack Compose** GPS spoofing & route simulation su
 
 1. Download the signed release APK from **[GitHub Releases](https://github.com/adrianRcharman/ghostpin/releases)**.
 2. Install GhostPin and grant **Location** & **Notifications** permissions.
-3. Open **Settings → About phone** and tap **Build number** 7 times to enable **Developer options**.
-4. Open **Developer options → Select mock location app → GhostPin**.
-5. *(Optional)* In GhostPin's **Settings** tab, tap **1-Tap Disable Battery Killing (Doze)** and grant **Display over other apps** for the floating joystick & HUD.
+3. Enable **Developer options** (Settings → About phone → tap Build number 7 times).
+4. Set **Developer options → Select mock location app → GhostPin**.
+5. *(Optional)* In **Settings**, tap **Anti-Doze** to exempt battery optimization and grant **Display over other apps** for the floating joystick & HUD.
 
 ---
 
-## Automation Examples
-
-See [docs/AUTOMATION_API.md](docs/AUTOMATION_API.md) for the complete reference.
-
-### ADB CLI
-*(On Android 8+, explicit `-n com.ghostpin.app/.automation.AutomationBroadcastReceiver` targeting and `api_key` are required.)*
-```bash
-# Teleport to Tokyo
-adb shell am broadcast -n com.ghostpin.app/.automation.AutomationBroadcastReceiver -a com.ghostpin.app.ACTION_TELEPORT --es api_key "YOUR_KEY" --ef lat 35.6762 --ef lng 139.6503 --es name "Tokyo"
-
-# Change movement speed (km/h)
-adb shell am broadcast -n com.ghostpin.app/.automation.AutomationBroadcastReceiver -a com.ghostpin.app.ACTION_SET_SPEED --es api_key "YOUR_KEY" --ef speed_kmh 15.0
-
-# Emergency Kill Stop (restore real GPS)
-adb shell am broadcast -n com.ghostpin.app/.automation.AutomationBroadcastReceiver -a com.ghostpin.app.ACTION_STOP_MOCK --es api_key "YOUR_KEY"
-```
-
-### Python Remote Script
-```bash
-export GHOSTPIN_TOKEN="your_token"
-python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 status
-python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 teleport 48.8566 2.3522 --name "Paris"
-python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 route-start 1 --loop LOOP
-python scripts/ghostpin_remote.py --host http://192.168.1.42:8765 stop
-```
-
----
-
-## Building from Source
+## Building & Testing
 
 Requires **JDK 17** and **Android SDK 35**.
 
 ```bash
-# Run unit tests
-./gradlew testDebugUnitTest
+# Static analysis (Detekt, maxIssues = 0)
+./gradlew :app:detekt
 
-# Run Android Lint
-./gradlew lintDebug
+# Unit tests (phone + Wear OS)
+./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest
 
-# Build debug APK
-./gradlew assembleDebug
+# Android Lint (includes MissingTranslation error check)
+./gradlew :app:lintDebug
 
-# Build signed release APK (optional env vars)
-KEYSTORE_FILE=/path/to/release.jks \
-KEYSTORE_PASSWORD=... \
-KEY_ALIAS=... \
-KEY_PASSWORD=... \
-./gradlew assembleRelease
+# Build debug APKs & instrumented test APK
+./gradlew :app:assembleDebug :wear:assembleDebug :app:assembleDebugAndroidTest
+
+# Run instrumented Compose UI & Room MigrationTestHelper tests on emulator/device
+./gradlew :app:connectedDebugAndroidTest
+
+# Build Release R8/ProGuard APK
+./gradlew :app:assembleRelease
 ```
+
+### Release Signing Secrets (GitHub Actions)
+
+Tagging `v*` triggers `.github/workflows/release.yml`, which fails closed unless all four repository secrets are configured:
+
+| Secret | Description |
+|---|---|
+| `KEYSTORE_BASE64` | Base64-encoded release `.jks` keystore |
+| `KEYSTORE_PASSWORD` | Keystore password |
+| `KEY_ALIAS` | Signing key alias |
+| `KEY_PASSWORD` | Private key password |
 
 ---
 

@@ -47,9 +47,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.GeoPoint
 import com.ghostpin.app.domain.model.LoopMode
@@ -104,8 +107,10 @@ fun RouteEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val pinsText = pluralStringResource(R.plurals.plural_pins, waypoints.size, waypoints.size)
+                    val snapSuffix = if (isBuilding) stringResource(R.string.map_snapping_suffix) else ""
                     Text(
-                        "Route Editor (${waypoints.size} pins)${if (isBuilding) " • Snapping…" else ""}",
+                        stringResource(R.string.map_route_editor_title, pinsText, snapSuffix),
                         style = MaterialTheme.typography.labelLarge,
                         color = Color(0xFFFBBF24)
                     )
@@ -119,7 +124,7 @@ fun RouteEditorSheet(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Roads", fontSize = 11.sp)
+                    Text(stringResource(R.string.map_roads_label), fontSize = 11.sp)
                     Spacer(Modifier.width(4.dp))
                     Switch(checked = snapToRoads, onCheckedChange = onSnapToggle)
                 }
@@ -143,7 +148,11 @@ fun RouteEditorSheet(
                     }
                 }
                 TextButton(onClick = { showWaypointList = !showWaypointList }, enabled = waypoints.isNotEmpty()) {
-                    Text(if (showWaypointList) "Hide Pins" else "Edit Pins (${waypoints.size})", fontSize = 11.sp)
+                    Text(
+                        if (showWaypointList) stringResource(R.string.map_hide_pins)
+                        else stringResource(R.string.map_edit_pins, waypoints.size),
+                        fontSize = 11.sp
+                    )
                 }
             }
 
@@ -214,11 +223,11 @@ fun RouteEditorSheet(
                     onClick = onPlay,
                     enabled = waypoints.size >= 2,
                     modifier = Modifier.weight(1f)
-                ) { Text("Play Route") }
+                ) { Text(stringResource(R.string.action_play_route)) }
                 OutlinedButton(onClick = onSave, enabled = waypoints.size >= 2) {
-                    Icon(Icons.Default.Save, contentDescription = "Save route")
+                    Icon(Icons.Default.Save, contentDescription = stringResource(R.string.action_save))
                 }
-                OutlinedButton(onClick = onClear) { Text("Clear") }
+                OutlinedButton(onClick = onClear) { Text(stringResource(R.string.action_clear)) }
             }
         }
     }

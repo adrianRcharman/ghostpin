@@ -13,9 +13,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HistoryEntity::class,
         SavedRouteEntity::class,
         ScheduleEntity::class,
-        ProfileEntity::class
+        ProfileEntity::class,
+        PlaylistEntity::class,
+        PlaylistStepEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class GhostPinDatabase : RoomDatabase() {
@@ -25,6 +27,7 @@ abstract class GhostPinDatabase : RoomDatabase() {
     abstract fun savedRouteDao(): SavedRouteDao
     abstract fun scheduleDao(): ScheduleDao
     abstract fun profileDao(): ProfileDao
+    abstract fun playlistDao(): PlaylistDao
 
     companion object {
         @Volatile
@@ -37,7 +40,7 @@ abstract class GhostPinDatabase : RoomDatabase() {
                     GhostPinDatabase::class.java,
                     "ghostpin.db"
                 )
-                    .addMigrations(DatabaseMigrations.MIGRATION_1_2)
+                    .addMigrations(DatabaseMigrations.MIGRATION_1_2, DatabaseMigrations.MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)

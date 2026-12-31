@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import com.ghostpin.app.data.db.GhostPinDatabase
 import com.ghostpin.app.data.prefs.AppSettings
 import com.ghostpin.app.domain.model.LoopMode
+import com.ghostpin.app.domain.model.RoutePoint
+import com.ghostpin.app.domain.ports.PlaylistsRepository
 import com.ghostpin.app.domain.ports.ProfilesRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.SettingsStore
@@ -80,6 +82,7 @@ class LocalApiServer(
 
     private val dispatcher: SpoofingCommandDispatcher by inject()
     private val routesRepository: RoutesRepository by inject()
+    private val playlistsRepository: PlaylistsRepository by inject()
     private val profilesRepository: ProfilesRepository by inject()
     private val settingsStore: SettingsStore by inject()
 
@@ -137,7 +140,8 @@ class LocalApiServer(
                             database = database,
                             dispatcher = dispatcher,
                             routesRepository = routesRepository,
-                            profilesRepository = profilesRepository
+                            profilesRepository = profilesRepository,
+                            playlistsRepository = playlistsRepository
                         )
                     }.start(wait = false)
                     embedded
@@ -284,7 +288,8 @@ fun Application.configureGhostPinApi(
     database: GhostPinDatabase,
     dispatcher: SpoofingCommandDispatcher,
     routesRepository: RoutesRepository,
-    profilesRepository: ProfilesRepository
+    profilesRepository: ProfilesRepository,
+    playlistsRepository: PlaylistsRepository? = null
 ) {
     install(WebSockets)
 
@@ -439,11 +444,44 @@ fun Application.configureGhostPinApi(
         post("/api/route/start") {
             if (!guardRequest(call, requireJsonBody = true)) return@post
             val body = parseJsonBody(call) ?: return@post respondJsonError(call, HttpStatusCode.BadRequest, "Invalid JSON")
-            val routeId = body.optLong("route_id", -1L)
             val speedOverride = if (body.has("speed_kmh")) body.optDouble("speed_kmh", Double.NaN).takeIf { it.isFinite() && it > 0 } else null
             val loopOverride = body.optString("loop_mode").takeIf { it.isNotBlank() }?.let { raw ->
                 runCatching { LoopMode.valueOf(raw.uppercase(Locale.US)) }.getOrNull()
             }
+            val pointsArr = body.optJSONArray("points")
+            if (pointsArr != null) {
+                val points = mutableListOf<RoutePoint>()
+                for (i in 0 until pointsArr.length()) {
+                    val item = pointsArr.optJSONObject(i) ?: continue
+                    val lat = item.optDouble("lat", Double.NaN)
+                    val lng = item.optDouble("lng", Double.NaN)
+                    if (SpoofingCommandDispatcher.isValidCoord(lat, lng)) {
+                        points.add(RoutePoint(lat = lat, lng = lng, alt = item.optDouble("alt", 0.0).takeIf { it.isFinite() } ?: 0.0))
+                    }
+                }
+                if (points.size < 2) {
+                    respondJsonError(call, HttpStatusCode.BadRequest, "points requires at least 2 valid coordinates")
+                    return@post
+                }
+                val routeName = body.optString("name", "Web Drawn Route").ifBlank { "Web Drawn Route" }
+                val res = dispatcher.dispatch(
+                    SpoofCommand.StartRoutePoints(
+                        name = routeName,
+                        points = points,
+                        loopMode = loopOverride ?: LoopMode.STOP,
+                        speedKmh = speedOverride
+                    )
+                )
+                val code = if (res.ok) HttpStatusCode.OK else HttpStatusCode.BadRequest
+                call.respondText(
+                    JSONObject().put("ok", res.ok).put("route", routeName).put("point_count", points.size).put("message", res.message).toString(),
+                    ContentType.Application.Json,
+                    code
+                )
+                return@post
+            }
+
+            val routeId = body.optLong("route_id", -1L)
             val route = if (routeId > 0L) routesRepository.getById(routeId) else null
             if (route == null) {
                 respondJsonError(call, HttpStatusCode.NotFound, "Route not found")
@@ -471,6 +509,41 @@ fun Application.configureGhostPinApi(
             val res = dispatcher.dispatch(SpoofCommand.ScrubRoute(fraction))
             val code = if (res.ok) HttpStatusCode.OK else HttpStatusCode.BadRequest
             call.respondText(JSONObject().put("ok", res.ok).put("message", res.message).toString(), ContentType.Application.Json, code)
+        }
+
+        get("/api/playlists") {
+            if (!guardRequest(call, requireJsonBody = false)) return@get
+            val pls = playlistsRepository?.getAll().orEmpty()
+            val allSteps = playlistsRepository?.getAllSteps().orEmpty().groupBy { it.playlistId }
+            val arr = JSONArray()
+            pls.forEach { pl ->
+                arr.put(
+                    JSONObject()
+                        .put("id", pl.id)
+                        .put("name", pl.name)
+                        .put("loop", pl.loopPlaylist)
+                        .put("step_count", allSteps[pl.id]?.size ?: 0)
+                )
+            }
+            call.respondText(arr.toString(), ContentType.Application.Json)
+        }
+
+        post("/api/playlist/start") {
+            if (!guardRequest(call, requireJsonBody = true)) return@post
+            val body = parseJsonBody(call) ?: return@post respondJsonError(call, HttpStatusCode.BadRequest, "Invalid JSON")
+            val playlistId = body.optLong("playlist_id", -1L)
+            if (playlistId <= 0L) {
+                return@post respondJsonError(call, HttpStatusCode.BadRequest, "Invalid playlist_id")
+            }
+            val res = dispatcher.dispatch(SpoofCommand.StartPlaylistById(playlistId, sourceType = "LOCAL_API"))
+            val code = if (res.ok) HttpStatusCode.OK else HttpStatusCode.BadRequest
+            call.respondText(JSONObject().put("ok", res.ok).put("message", res.message).toString(), ContentType.Application.Json, code)
+        }
+
+        post("/api/playlist/stop") {
+            if (!guardRequest(call, requireJsonBody = true)) return@post
+            val res = dispatcher.dispatch(SpoofCommand.StopPlaylist)
+            call.respondText(JSONObject().put("ok", res.ok).put("message", res.message).toString(), ContentType.Application.Json)
         }
 
         post("/api/patrol/start") {
@@ -625,6 +698,10 @@ private suspend fun handleWsCommand(raw: String, dispatcher: SpoofingCommandDisp
             SpoofCommand.StartRouteById(obj.optLong("route_id", -1L), sourceType = "WEBSOCKET")
         )
         "route_stop" -> dispatcher.dispatch(SpoofCommand.StopRoute)
+        "playlist_start" -> dispatcher.dispatch(
+            SpoofCommand.StartPlaylistById(obj.optLong("playlist_id", -1L), sourceType = "WEBSOCKET")
+        )
+        "playlist_stop" -> dispatcher.dispatch(SpoofCommand.StopPlaylist)
         "pause" -> dispatcher.dispatch(SpoofCommand.Pause)
         "resume" -> dispatcher.dispatch(SpoofCommand.Resume)
         "stop" -> dispatcher.dispatch(SpoofCommand.Stop)
@@ -651,6 +728,20 @@ private fun buildStatusJson(): JSONObject {
         put("cooldown_remaining_s", t.cooldownRemainingSeconds)
         put("route_progress", t.routeProgressFraction)
         put("route_remaining_m", t.routeRemainingMeters)
+        put("playlist_name", t.activePlaylistName)
+        put("playlist_step_index", t.activePlaylistStepIndex)
+        put("playlist_step_count", t.activePlaylistStepCount)
+        put("playlist_step_label", t.activePlaylistStepLabel)
+        val activePts = SpoofingStateHolder.activeRoutePoints.value
+        val routeArr = JSONArray()
+        val step = if (activePts.size > 200) (activePts.size / 200).coerceAtLeast(1) else 1
+        var idx = 0
+        while (idx < activePts.size) {
+            val pt = activePts[idx]
+            routeArr.put(JSONArray().put(pt.lat).put(pt.lng))
+            idx += step
+        }
+        put("active_route", routeArr)
         put("tick", t.tickCount)
     }
 }
@@ -679,12 +770,15 @@ private fun buildWebRemoteHtml(): String = """
   button.sec { background:#1e293b; color:#e2e8f0; }
   button.danger { background:#ef4444; color:#fff; }
   .dpad { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:10px; }
-  canvas { width:100%; height:240px; background:#071018; border:1px solid #263e52; border-radius:12px; cursor:crosshair; }
+  canvas { width:100%; height:260px; background:#071018; border:1px solid #263e52; border-radius:12px; cursor:crosshair; }
+  #leafletMap { width:100%; height:260px; border:1px solid #263e52; border-radius:12px; background:#071018; }
+  .hidden { display:none !important; }
   .list { max-height:150px; overflow:auto; display:flex; flex-direction:column; gap:6px; margin-top:6px; }
   .item { display:flex; justify-content:space-between; align-items:center; background:#071018; border:1px solid #1b2c3a; padding:6px 10px; border-radius:8px; font-size:12px; }
   .item button { flex:0 0 auto; padding:5px 10px; }
   .msg { font-size:11px; color:#fbbf24; margin-top:6px; min-height:14px; }
 </style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous"/>
 </head>
 <body>
 <div class="wrap">
@@ -725,9 +819,26 @@ private fun buildWebRemoteHtml(): String = """
     </div>
   </div>
   <div class="card">
-    <h2>Interactive Coordinate Grid (click to teleport)</h2>
-    <canvas id="mapCanvas" width="420" height="240"></canvas>
-    <div class="sub" style="margin-top:6px">Centered on live pin (±0.01° box; click anywhere to step/teleport)</div>
+    <div class="row" style="margin-top:0;justify-content:space-between">
+      <h2 style="margin:0">Interactive Map</h2>
+      <div class="row" style="margin-top:0;flex:0 0 auto">
+        <button class="sec" id="modeBtn" onclick="toggleMapMode()">Offline Grid</button>
+        <button class="sec" id="drawBtn" onclick="toggleDrawMode()">Draw Route</button>
+      </div>
+    </div>
+    <div id="leafletMap"></div>
+    <canvas id="mapCanvas" width="420" height="260" class="hidden"></canvas>
+    <div id="drawControls" class="row hidden">
+      <select id="drawLoop" style="flex:1;margin-top:0">
+        <option value="STOP">Stop</option>
+        <option value="LOOP">Loop</option>
+        <option value="PING_PONG">Ping-Pong</option>
+      </select>
+      <button class="sec" onclick="undoDraw()">Undo</button>
+      <button class="sec" onclick="clearDraw()">Clear</button>
+      <button onclick="startDrawnRoute()">Start (<span id="drawCount">0</span>)</button>
+    </div>
+    <div class="sub" style="margin-top:6px" id="mapHint">Click map to teleport (or switch to Draw Route to sketch multi-point paths).</div>
     <h2 style="margin-top:10px">Favorites</h2>
     <div class="list" id="favs"></div>
     <h2 style="margin-top:10px">Saved Routes</h2>
@@ -739,10 +850,14 @@ private fun buildWebRemoteHtml(): String = """
     </div>
   </div>
 </div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
 <script>
 const tokEl = document.getElementById('tok');
 tokEl.value = sessionStorage.getItem('gp_tok') || '';
 let curLat = 37.7749, curLng = -122.4194, ws = null;
+let useLeaflet = typeof L !== 'undefined';
+let drawMode = false, drawnPoints = [], activeRouteCoords = [], cachedFavs = [];
+let lmap = null, pinMarker = null, activeLine = null, drawLine = null, favLayer = null, drawMarkers = null;
 const headers = () => ({'Content-Type':'application/json', 'Authorization':'Bearer ' + tokEl.value.trim()});
 const showMsg = (m) => { document.getElementById('msg').textContent = m || ''; };
 async function post(url, body) {
@@ -757,6 +872,92 @@ async function getJson(url) {
   const r = await fetch(url, {headers:headers()});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
+}
+function initLeafletIfAvailable() {
+  if (typeof L === 'undefined') { useLeaflet = false; applyMapView(); return; }
+  if (lmap) return;
+  try {
+    lmap = L.map('leafletMap').setView([curLat, curLng], 14);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OSM'}).addTo(lmap);
+    pinMarker = L.circleMarker([curLat, curLng], {radius:8, color:'#041612', fillColor:'#00f5c4', fillOpacity:1, weight:2}).addTo(lmap);
+    activeLine = L.polyline([], {color:'#38bdf8', weight:4}).addTo(lmap);
+    drawLine = L.polyline([], {color:'#fbbf24', weight:3, dashArray:'6,4'}).addTo(lmap);
+    favLayer = L.layerGroup().addTo(lmap);
+    drawMarkers = L.layerGroup().addTo(lmap);
+    lmap.on('click', (e) => handleMapClick(e.latlng.lat, e.latlng.lng));
+  } catch (_) {
+    useLeaflet = false;
+  }
+  applyMapView();
+}
+function applyMapView() {
+  const mapEl = document.getElementById('leafletMap');
+  const canvasEl = document.getElementById('mapCanvas');
+  const btn = document.getElementById('modeBtn');
+  if (useLeaflet && lmap) {
+    mapEl.classList.remove('hidden');
+    canvasEl.classList.add('hidden');
+    btn.textContent = 'Offline Grid';
+    setTimeout(() => lmap.invalidateSize(), 50);
+  } else {
+    mapEl.classList.add('hidden');
+    canvasEl.classList.remove('hidden');
+    btn.textContent = (typeof L !== 'undefined') ? 'Street Map' : 'Grid (Offline)';
+    drawGrid();
+  }
+}
+function toggleMapMode() {
+  if (typeof L === 'undefined') { showMsg('Leaflet unavailable offline; using coordinate grid.'); return; }
+  useLeaflet = !useLeaflet;
+  if (useLeaflet) initLeafletIfAvailable();
+  applyMapView();
+}
+function toggleDrawMode() {
+  drawMode = !drawMode;
+  document.getElementById('drawBtn').textContent = drawMode ? 'Exit Draw' : 'Draw Route';
+  document.getElementById('drawControls').classList.toggle('hidden', !drawMode);
+  document.getElementById('mapHint').textContent = drawMode
+    ? 'Click map to add route waypoints, then press Start.'
+    : 'Click map to teleport (or switch to Draw Route to sketch multi-point paths).';
+}
+function handleMapClick(lat, lng) {
+  if (drawMode) {
+    drawnPoints.push({lat, lng});
+    syncDrawOverlays();
+    return;
+  }
+  document.getElementById('lat').value = lat.toFixed(6);
+  document.getElementById('lng').value = lng.toFixed(6);
+  post('/api/teleport', {lat, lng, name:'Web Map Pin'});
+}
+function syncDrawOverlays() {
+  document.getElementById('drawCount').textContent = String(drawnPoints.length);
+  if (drawLine && drawMarkers) {
+    drawLine.setLatLngs(drawnPoints.map(p => [p.lat, p.lng]));
+    drawMarkers.clearLayers();
+    drawnPoints.forEach((p, i) => L.circleMarker([p.lat, p.lng], {radius:5, color:'#fff', fillColor:'#fbbf24', fillOpacity:1, weight:1}).bindTooltip(String(i+1)).addTo(drawMarkers));
+  }
+  drawGrid();
+}
+function undoDraw() { drawnPoints.pop(); syncDrawOverlays(); }
+function clearDraw() { drawnPoints = []; syncDrawOverlays(); }
+function startDrawnRoute() {
+  if (drawnPoints.length < 2) { showMsg('Add at least 2 points to start a drawn route.'); return; }
+  const loop = document.getElementById('drawLoop').value;
+  const spd = parseFloat(document.getElementById('spd').value) || 5.0;
+  post('/api/route/start', {name:'Web Drawn Route', points:drawnPoints, loop_mode:loop, speed_kmh:spd});
+}
+function syncLeafletData() {
+  if (!lmap) return;
+  pinMarker.setLatLng([curLat, curLng]);
+  activeLine.setLatLngs(activeRouteCoords);
+  favLayer.clearLayers();
+  cachedFavs.forEach(f => {
+    L.circleMarker([f.lat, f.lng], {radius:6, color:'#fff', fillColor:f.colorHex || '#fbbf24', fillOpacity:0.9, weight:1.5})
+      .bindTooltip(f.name)
+      .on('click', () => post('/api/teleport', {lat:f.lat, lng:f.lng, name:f.name}))
+      .addTo(favLayer);
+  });
 }
 function teleportInput() {
   const lat = parseFloat(document.getElementById('lat').value);
@@ -774,6 +975,17 @@ function drawGrid() {
   ctx.strokeStyle = '#172b3c'; ctx.lineWidth = 1;
   for (let x = 0; x <= c.width; x += 42) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, c.height); ctx.stroke(); }
   for (let y = 0; y <= c.height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke(); }
+  const toXY = (lat, lng) => [((lng - curLng) / 0.02 + 0.5) * c.width, (0.5 - (lat - curLat) / 0.02) * c.height];
+  if (activeRouteCoords.length >= 2) {
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.beginPath();
+    activeRouteCoords.forEach((pt, i) => { const [x,y] = toXY(pt[0], pt[1]); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.stroke();
+  }
+  if (drawnPoints.length >= 2) {
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2; ctx.beginPath();
+    drawnPoints.forEach((p, i) => { const [x,y] = toXY(p.lat, p.lng); if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.stroke();
+  }
   ctx.fillStyle = '#00f5c4'; ctx.beginPath(); ctx.arc(c.width/2, c.height/2, 6, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace';
   ctx.fillText(curLat.toFixed(5) + ', ' + curLng.toFixed(5), 10, 18);
@@ -782,17 +994,15 @@ document.getElementById('mapCanvas').addEventListener('click', (ev) => {
   const r = ev.target.getBoundingClientRect();
   const nx = (ev.clientX - r.left) / r.width - 0.5;
   const ny = 0.5 - (ev.clientY - r.top) / r.height;
-  const tLat = curLat + ny * 0.02;
-  const tLng = curLng + nx * 0.02;
-  document.getElementById('lat').value = tLat.toFixed(6);
-  document.getElementById('lng').value = tLng.toFixed(6);
-  post('/api/teleport', {lat:tLat, lng:tLng, name:'Web Map Pin'});
+  handleMapClick(curLat + ny * 0.02, curLng + nx * 0.02);
 });
 async function loadLists() {
   try {
     const [favs, routes, profiles] = await Promise.all([
       getJson('/api/favorites'), getJson('/api/routes'), getJson('/api/profiles')
     ]);
+    cachedFavs = favs;
+    syncLeafletData();
     const fe = document.getElementById('favs'); fe.innerHTML = '';
     favs.forEach(f => {
       const div = document.createElement('div'); div.className = 'item';
@@ -827,6 +1037,8 @@ function connectWs() {
     if (!d.ok) { showMsg(d.error || 'Auth error'); return; }
     if (d.lat) curLat = Number(d.lat);
     if (d.lng) curLng = Number(d.lng);
+    if (Array.isArray(d.active_route)) activeRouteCoords = d.active_route;
+    syncLeafletData();
     drawGrid();
     document.getElementById('status').textContent =
       'STATUS: ' + d.status + ' | MOCK: ' + (d.mock_active ? 'ON':'OFF') + '\n' +
@@ -845,6 +1057,7 @@ function connectAll() {
   loadLists();
   connectWs();
 }
+initLeafletIfAvailable();
 drawGrid();
 if (tokEl.value.trim()) connectAll();
 </script>

@@ -118,6 +118,9 @@ interface ScheduleDao {
     @Query("UPDATE schedules SET routeId = NULL, enabled = 0 WHERE routeId = :routeId")
     suspend fun clearRouteAndDisable(routeId: Long)
 
+    @Query("UPDATE schedules SET playlistId = NULL, enabled = 0 WHERE playlistId = :playlistId")
+    suspend fun clearPlaylistAndDisable(playlistId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(schedule: ScheduleEntity): Long
 
@@ -156,4 +159,49 @@ interface ProfileDao {
 
     @Query("DELETE FROM profiles")
     suspend fun deleteAll()
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    suspend fun getAll(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): PlaylistEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(playlist: PlaylistEntity): Long
+
+    @Update
+    suspend fun update(playlist: PlaylistEntity)
+
+    @Delete
+    suspend fun delete(playlist: PlaylistEntity)
+
+    @Query("DELETE FROM playlists")
+    suspend fun deleteAll()
+
+    @Query("SELECT * FROM playlist_steps ORDER BY playlistId ASC, stepOrder ASC")
+    fun observeAllSteps(): Flow<List<PlaylistStepEntity>>
+
+    @Query("SELECT * FROM playlist_steps ORDER BY playlistId ASC, stepOrder ASC")
+    suspend fun getAllSteps(): List<PlaylistStepEntity>
+
+    @Query("SELECT * FROM playlist_steps WHERE playlistId = :playlistId ORDER BY stepOrder ASC")
+    suspend fun getStepsForPlaylist(playlistId: Long): List<PlaylistStepEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSteps(steps: List<PlaylistStepEntity>)
+
+    @Query("DELETE FROM playlist_steps WHERE playlistId = :playlistId")
+    suspend fun deleteStepsForPlaylist(playlistId: Long)
+
+    @Query("UPDATE playlist_steps SET routeId = NULL WHERE routeId = :routeId")
+    suspend fun clearRouteFromSteps(routeId: Long)
+
+    @Query("DELETE FROM playlist_steps")
+    suspend fun deleteAllSteps()
 }

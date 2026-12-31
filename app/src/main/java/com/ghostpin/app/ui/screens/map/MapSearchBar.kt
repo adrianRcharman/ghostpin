@@ -30,9 +30,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.model.SearchPlace
 
 @Composable
@@ -57,23 +59,23 @@ fun MapSearchBar(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text("Search city, place, or paste coords...") },
+                placeholder = { Text(stringResource(R.string.map_search_placeholder)) },
                 leadingIcon = {
                     if (isSearching) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.Search, contentDescription = "Search")
+                        Icon(Icons.Default.Search, contentDescription = stringResource(R.string.map_search_cd))
                     }
                 },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = onClear) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.map_search_clear_cd))
                             }
                         }
                         IconButton(onClick = onSearch, enabled = !isSearching) {
-                            Icon(Icons.Default.NearMe, contentDescription = "Go to search result")
+                            Icon(Icons.Default.NearMe, contentDescription = stringResource(R.string.map_search_go_cd))
                         }
                     }
                 },

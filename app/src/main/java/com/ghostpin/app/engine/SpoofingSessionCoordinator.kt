@@ -1,6 +1,8 @@
 package com.ghostpin.app.engine
 
 import com.ghostpin.app.data.db.HistoryEntity
+import com.ghostpin.app.data.db.PlaylistEntity
+import com.ghostpin.app.data.db.PlaylistStepEntity
 import com.ghostpin.app.data.prefs.AppSettings
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.CooldownState
@@ -13,6 +15,7 @@ import com.ghostpin.app.domain.ports.ElevationProvider
 import com.ghostpin.app.domain.ports.HistoryRepository
 import com.ghostpin.app.domain.ports.IpGeoProvider
 import com.ghostpin.app.domain.ports.LocationInjector
+import com.ghostpin.app.domain.ports.RoutesRepository
 import com.ghostpin.app.domain.ports.SettingsStore
 import com.ghostpin.app.domain.realism.RealismConfig
 import com.ghostpin.app.domain.realism.RealismEngine
@@ -32,12 +35,15 @@ class SpoofingSessionCoordinator(
     private val ipGeoProvider: IpGeoProvider? = null,
     private val routeEngine: RouteSimulationEngine = RouteSimulationEngine(),
     private val compassAzimuthProvider: () -> Double = { 0.0 },
-    private val nowMs: () -> Long = { System.currentTimeMillis() }
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val sessionRecorder: SpoofSessionRecorder? = null,
+    private val routesRepository: RoutesRepository? = null
 ) {
     private val staticSource = StaticPinMotionSource()
     private val joystickSource = JoystickMotionSource(compassAzimuthProvider)
     private val routeSource = RouteMotionSource(routeEngine)
     private var patrolSource: GeofencePatrolMotionSource? = null
+    private val playlistRunner = PlaylistRunner()
 
     var settings: AppSettings = AppSettings()
         private set
@@ -63,6 +69,16 @@ class SpoofingSessionCoordinator(
         private set
     var lastElevationFetchPin: GeoPoint? = null
         private set
+    var sessionStartedAtMs: Long = 0L
+        private set
+    var sessionDistanceMeters: Double = 0.0
+        private set
+    var resolvedPlaceName: String = ""
+        private set
+
+    fun updateResolvedPlaceName(place: String) {
+        resolvedPlaceName = place
+    }
 
     data class SettingsChangeResult(
         val wakeLockChanged: Boolean,
@@ -128,7 +144,13 @@ class SpoofingSessionCoordinator(
 
         if (routeEngine.isRunning) routeEngine.stop()
         patrolSource = null
+        if (sourceType != "PLAYLIST") playlistRunner.stop()
 
+        if (status == SpoofStatus.IDLE) {
+            sessionStartedAtMs = nowMs()
+            sessionDistanceMeters = 0.0
+            resolvedPlaceName = ""
+        }
         currentBasePin = pin
         currentPinName = name.ifBlank { String.format(Locale.US, "%.4f, %.4f", pin.lat, pin.lng) }
         status = SpoofStatus.ACTIVE
@@ -187,6 +209,11 @@ class SpoofingSessionCoordinator(
         patrolSource = null
         activeSpeedKmh = speedKmh.coerceIn(0.5, 250.0)
         val first = points.first().toGeoPoint()
+        if (status == SpoofStatus.IDLE) {
+            sessionStartedAtMs = nowMs()
+            sessionDistanceMeters = 0.0
+            resolvedPlaceName = ""
+        }
         currentBasePin = first
         currentPinName = name.ifBlank { "Route" }
         status = SpoofStatus.ROUTE_PLAYING
@@ -219,6 +246,11 @@ class SpoofingSessionCoordinator(
         if (routeEngine.isRunning) routeEngine.stop()
         patrolSource = GeofencePatrolMotionSource(center, radiusMeters.coerceAtLeast(25.0))
         activeSpeedKmh = speedKmh.coerceIn(0.5, 250.0)
+        if (status == SpoofStatus.IDLE) {
+            sessionStartedAtMs = nowMs()
+            sessionDistanceMeters = 0.0
+            resolvedPlaceName = ""
+        }
         currentBasePin = center
         currentPinName = name.ifBlank { "Geofence Patrol" }
         status = SpoofStatus.ACTIVE
@@ -268,12 +300,93 @@ class SpoofingSessionCoordinator(
     fun stopRoute(): TelemetrySnapshot {
         routeEngine.stop()
         patrolSource = null
+        playlistRunner.stop()
         if (currentBasePin != null && status != SpoofStatus.IDLE) {
             status = SpoofStatus.ACTIVE
         }
         lastSpeedMps = 0f
         return buildSnapshot(isMockActive = locationInjector.isProviderActive)
     }
+
+    suspend fun startPlaylist(playlist: PlaylistEntity, steps: List<PlaylistStepEntity>): StartOutcome {
+        val firstStep = playlistRunner.start(playlist, steps)
+            ?: return StartOutcome(false, "Playlist has no steps", buildSnapshot(false))
+        return executePlaylistStep(firstStep, maxRedirects = steps.size)
+    }
+
+    fun stopPlaylist(): TelemetrySnapshot {
+        playlistRunner.stop()
+        return buildSnapshot(isMockActive = locationInjector.isProviderActive)
+    }
+
+    private suspend fun executePlaylistStep(step: PlaylistStepEntity, maxRedirects: Int = 1): StartOutcome {
+        val fallback = currentBasePin ?: GeoPoint(settings.lastLat, settings.lastLng, settings.manualAltitudeMeters)
+        return when (step.stepType) {
+            PlaylistRunner.STEP_TELEPORT -> {
+                val target = playlistRunner.targetPointOrNull(step, fallback)
+                val outcome = startOrTeleport(target, step.label.ifBlank { playlistRunner.playlistName }, "PLAYLIST")
+                if (outcome.started && step.durationSeconds <= 0L && maxRedirects > 0) {
+                    val adv = playlistRunner.advanceToNextStep()
+                    if (adv is PlaylistRunner.StepAdvanceResult.StartStep) {
+                        return executePlaylistStep(adv.step, maxRedirects - 1)
+                    }
+                }
+                outcome
+            }
+            PlaylistRunner.STEP_PATROL -> {
+                val center = playlistRunner.targetPointOrNull(step, fallback)
+                startPatrol(
+                    center = center,
+                    radiusMeters = step.radiusMeters.coerceAtLeast(25.0),
+                    speedKmh = step.speedKmh.takeIf { it > 0.0 } ?: settings.defaultSpeedKmh,
+                    name = step.label.ifBlank { playlistRunner.playlistName }
+                )
+            }
+            PlaylistRunner.STEP_ROUTE -> {
+                val route = step.routeId?.let { routesRepository?.getById(it) }
+                val pts = route?.let { routesRepository?.decodeRoutePoints(it) }.orEmpty()
+                if (pts.size < 2) {
+                    if (maxRedirects > 0) {
+                        val adv = playlistRunner.advanceToNextStep()
+                        if (adv is PlaylistRunner.StepAdvanceResult.StartStep) {
+                            return executePlaylistStep(adv.step, maxRedirects - 1)
+                        }
+                    }
+                    playlistRunner.stop()
+                    StartOutcome(false, "Playlist route step missing or invalid", buildSnapshot(false))
+                } else {
+                    startRoute(
+                        name = step.label.ifBlank { route!!.name },
+                        points = pts,
+                        mode = LoopMode.STOP,
+                        speedKmh = step.speedKmh.takeIf { it > 0.0 } ?: route!!.defaultSpeedKmh
+                    )
+                }
+            }
+            else -> {
+                // WAIT step: hold current pin (or step coords if specified) for durationSeconds
+                val holdPt = playlistRunner.targetPointOrNull(step, fallback)
+                startOrTeleport(holdPt, step.label.ifBlank { "Wait" }, "PLAYLIST")
+            }
+        }
+    }
+
+    suspend fun advancePlaylistIfNeeded(deltaTimeMs: Long, routeCompleted: Boolean): StartOutcome? {
+        if (!playlistRunner.isActive) return null
+        val isPaused = status == SpoofStatus.PAUSED || status == SpoofStatus.ROUTE_PAUSED
+        return when (val res = playlistRunner.onTick(deltaTimeMs, isPaused, routeCompleted)) {
+            is PlaylistRunner.StepAdvanceResult.StartStep -> executePlaylistStep(res.step, maxRedirects = playlistRunner.steps.size)
+            PlaylistRunner.StepAdvanceResult.Completed -> {
+                patrolSource = null
+                lastSpeedMps = 0f
+                if (status != SpoofStatus.IDLE) status = SpoofStatus.ACTIVE
+                null
+            }
+            else -> null
+        }
+    }
+
+    val isPlaylistActive: Boolean get() = playlistRunner.isActive
 
     fun scrubRoute(fraction: Double): TelemetrySnapshot? {
         val sample = routeEngine.scrubTo(fraction) ?: return null
@@ -312,6 +425,10 @@ class SpoofingSessionCoordinator(
             activeSpeedKmh = activeSpeedKmh,
             settings = settings
         )
+        val stepDist = GeoMath.haversineDistanceMeters(basePin, frame.point)
+        if (stepDist.isFinite() && stepDist > 0.0) {
+            sessionDistanceMeters += stepDist
+        }
         currentBasePin = frame.point
         lastBearing = frame.bearingDegrees
         lastSpeedMps = frame.speedMps
@@ -328,11 +445,15 @@ class SpoofingSessionCoordinator(
     suspend fun stopAll(): TelemetrySnapshot {
         routeEngine.stop()
         patrolSource = null
+        playlistRunner.stop()
         JoystickVectorSource.reset()
         locationInjector.safeStopAndRestoreRealGps()
         status = SpoofStatus.IDLE
         lastSpeedMps = 0f
         lastError = null
+        sessionStartedAtMs = 0L
+        sessionDistanceMeters = 0.0
+        resolvedPlaceName = ""
         settingsStore.update { it.copy(wasActiveBeforeShutdown = false) }
         return TelemetrySnapshot(
             status = SpoofStatus.IDLE,
@@ -391,6 +512,10 @@ class SpoofingSessionCoordinator(
         val res = locationInjector.pushLocation(fix)
         lastError = if (res.isFailure) res.exceptionOrNull()?.message else null
         tickCount += 1L
+        val fixTimestampMs = nowMs()
+        if (res.isSuccess) {
+            sessionRecorder?.record(fix, fixTimestampMs)
+        }
 
         val joy = JoystickVectorSource.vector.value
         return TelemetrySnapshot(
@@ -413,25 +538,42 @@ class SpoofingSessionCoordinator(
             lastJumpDistanceMeters = lastJumpDistanceMeters,
             lastError = lastError,
             tickCount = tickCount,
-            timestampMs = nowMs()
+            timestampMs = fixTimestampMs,
+            activePlaylistName = playlistRunner.playlistName,
+            activePlaylistStepIndex = if (playlistRunner.isActive) playlistRunner.currentStepIndex + 1 else 0,
+            activePlaylistStepCount = if (playlistRunner.isActive) playlistRunner.steps.size else 0,
+            activePlaylistStepLabel = playlistRunner.displayLabel(),
+            sessionDistanceMeters = sessionDistanceMeters,
+            sessionElapsedSeconds = if (sessionStartedAtMs > 0L) ((fixTimestampMs - sessionStartedAtMs) / 1000L).coerceAtLeast(0L) else 0L,
+            resolvedPlaceName = resolvedPlaceName
         )
     }
 
-    private fun buildSnapshot(isMockActive: Boolean): TelemetrySnapshot = TelemetrySnapshot(
-        status = status,
-        targetPin = currentBasePin,
-        pinName = currentPinName,
-        speedMps = lastSpeedMps,
-        bearingDegrees = lastBearing,
-        pollingRateMs = settings.pollingRateMs,
-        isMockFlagActive = isMockActive,
-        routeProgressFraction = routeEngine.progressFraction,
-        routeDistanceMeters = routeEngine.totalDistanceMeters,
-        routeRemainingMeters = routeEngine.remainingMeters,
-        routePausedAtIntersection = routeEngine.isPausedAtIntersection,
-        lastJumpDistanceMeters = lastJumpDistanceMeters,
-        lastError = lastError,
-        tickCount = tickCount,
-        timestampMs = nowMs()
-    )
+    private fun buildSnapshot(isMockActive: Boolean): TelemetrySnapshot {
+        val now = nowMs()
+        return TelemetrySnapshot(
+            status = status,
+            targetPin = currentBasePin,
+            pinName = currentPinName,
+            speedMps = lastSpeedMps,
+            bearingDegrees = lastBearing,
+            pollingRateMs = settings.pollingRateMs,
+            isMockFlagActive = isMockActive,
+            routeProgressFraction = routeEngine.progressFraction,
+            routeDistanceMeters = routeEngine.totalDistanceMeters,
+            routeRemainingMeters = routeEngine.remainingMeters,
+            routePausedAtIntersection = routeEngine.isPausedAtIntersection,
+            lastJumpDistanceMeters = lastJumpDistanceMeters,
+            lastError = lastError,
+            tickCount = tickCount,
+            timestampMs = now,
+            activePlaylistName = playlistRunner.playlistName,
+            activePlaylistStepIndex = if (playlistRunner.isActive) playlistRunner.currentStepIndex + 1 else 0,
+            activePlaylistStepCount = if (playlistRunner.isActive) playlistRunner.steps.size else 0,
+            activePlaylistStepLabel = playlistRunner.displayLabel(),
+            sessionDistanceMeters = sessionDistanceMeters,
+            sessionElapsedSeconds = if (sessionStartedAtMs > 0L) ((now - sessionStartedAtMs) / 1000L).coerceAtLeast(0L) else 0L,
+            resolvedPlaceName = resolvedPlaceName
+        )
+    }
 }

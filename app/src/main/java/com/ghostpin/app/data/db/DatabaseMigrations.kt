@@ -111,7 +111,77 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `playlists` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `loopPlaylist` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `playlist_steps` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `playlistId` INTEGER NOT NULL,
+                    `stepOrder` INTEGER NOT NULL,
+                    `stepType` TEXT NOT NULL,
+                    `label` TEXT NOT NULL,
+                    `lat` REAL NOT NULL,
+                    `lng` REAL NOT NULL,
+                    `routeId` INTEGER,
+                    `durationSeconds` INTEGER NOT NULL,
+                    `radiusMeters` REAL NOT NULL,
+                    `speedKmh` REAL NOT NULL,
+                    FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`routeId`) REFERENCES `saved_routes`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_steps_playlistId` ON `playlist_steps` (`playlistId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_steps_routeId` ON `playlist_steps` (`routeId`)")
+
+            // Rebuild schedules to add nullable playlistId FK + index while preserving existing rows
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `schedules_v3` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `hour` INTEGER NOT NULL,
+                    `minute` INTEGER NOT NULL,
+                    `daysMask` INTEGER NOT NULL,
+                    `actionType` TEXT NOT NULL,
+                    `targetLat` REAL NOT NULL,
+                    `targetLng` REAL NOT NULL,
+                    `targetName` TEXT NOT NULL,
+                    `routeId` INTEGER,
+                    `playlistId` INTEGER,
+                    `enabled` INTEGER NOT NULL,
+                    FOREIGN KEY(`routeId`) REFERENCES `saved_routes`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `schedules_v3` (`id`, `name`, `hour`, `minute`, `daysMask`, `actionType`, `targetLat`, `targetLng`, `targetName`, `routeId`, `playlistId`, `enabled`)
+                SELECT `id`, `name`, `hour`, `minute`, `daysMask`, `actionType`, `targetLat`, `targetLng`, `targetName`, `routeId`, NULL, `enabled`
+                FROM `schedules`
+                """.trimIndent()
+            )
+            db.execSQL("DROP TABLE `schedules`")
+            db.execSQL("ALTER TABLE `schedules_v3` RENAME TO `schedules`")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_schedules_routeId` ON `schedules` (`routeId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_schedules_playlistId` ON `schedules` (`playlistId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_schedules_enabled` ON `schedules` (`enabled`)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
     fun seedDefaultProfiles(db: SupportSQLiteDatabase) {
         val now = System.currentTimeMillis()

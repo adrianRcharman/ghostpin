@@ -66,6 +66,7 @@ import com.ghostpin.app.domain.model.SpeedPreset
 import com.ghostpin.app.domain.model.SpoofStatus
 import com.ghostpin.app.engine.MockLocationChecker
 import com.ghostpin.app.engine.OfflineMapManager
+import com.ghostpin.app.engine.tiles.LocalTileServer
 import com.ghostpin.app.service.SpoofingStateHolder
 import com.ghostpin.app.ui.map.GhostPinMapView
 import com.ghostpin.app.ui.map.MapController
@@ -87,7 +88,8 @@ import kotlin.math.abs
 @Composable
 fun MapScreen(
     viewModel: MapViewModel = koinViewModel(),
-    offlineMapManager: OfflineMapManager = koinInject()
+    offlineMapManager: OfflineMapManager = koinInject(),
+    localTileServer: LocalTileServer = koinInject()
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -179,11 +181,27 @@ fun MapScreen(
         else -> uiState.waypoints.map { it.toGeoPoint() }
     }
 
+    var resolvedStyleUri by remember { mutableStateOf("") }
+    LaunchedEffect(settings.customMapStyleUri) {
+        val raw = settings.customMapStyleUri.trim()
+        if (LocalTileServer.isSupportedArchive(raw)) {
+            localTileServer.startForFile(raw)
+                .onSuccess { resolvedStyleUri = it }
+                .onFailure {
+                    resolvedStyleUri = ""
+                    Toast.makeText(context, "Local map error: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+        } else {
+            localTileServer.stop()
+            resolvedStyleUri = raw
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         GhostPinMapView(
             modifier = Modifier.fillMaxSize(),
             layerType = settings.mapLayer,
-            customStyleUri = settings.customMapStyleUri,
+            customStyleUri = resolvedStyleUri,
             selectedPin = uiState.selectedPin,
             activePin = telemetry.actualEmitted ?: telemetry.targetPin,
             geofenceRadiusMeters = settings.geofenceRadiusMeters,
@@ -209,7 +227,12 @@ fun MapScreen(
             onFavoriteTap = { fav ->
                 viewModel.selectPin(GeoPoint(fav.lat, fav.lng, fav.alt), fav.name, moveCamera = true, zoom = 15.0)
                 Toast.makeText(context, "Selected favorite: ${fav.name}", Toast.LENGTH_SHORT).show()
-            }
+            },
+            routeEditorMode = uiState.routeBuilderMode,
+            onWaypointDragStart = viewModel::beginWaypointDrag,
+            onWaypointDrag = viewModel::updateWaypointDrag,
+            onWaypointDragEnd = viewModel::endWaypointDrag,
+            onInsertWaypointOnSegment = viewModel::insertWaypointAt
         )
 
         // TOP OVERLAY: Search Bar + Profile Strip + Warning Banners (edge-to-edge safe)
@@ -250,7 +273,7 @@ fun MapScreen(
 
             if (showReadinessBanner || telemetry.lastError != null) {
                 ReadinessBanner(
-                    message = telemetry.lastError ?: "Select GhostPin in Developer Options → Mock location app",
+                    message = telemetry.lastError ?: stringResource(R.string.map_readiness_default),
                     onFix = {
                         runCatching { context.startActivity(MockLocationChecker.developerOptionsIntent()) }
                             .onFailure { Toast.makeText(context, "Open Developer Options manually", Toast.LENGTH_SHORT).show() }
@@ -342,7 +365,7 @@ fun MapScreen(
                         ) {
                             Icon(
                                 Icons.Default.Gamepad,
-                                contentDescription = "Toggle Joystick overlay",
+                                contentDescription = stringResource(R.string.map_toggle_joystick_cd),
                                 tint = if (joystickVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -358,14 +381,14 @@ fun MapScreen(
                         ) {
                             Icon(
                                 Icons.Default.MonitorHeart,
-                                contentDescription = "Toggle Telemetry HUD overlay",
+                                contentDescription = stringResource(R.string.map_toggle_hud_cd),
                                 tint = if (hudVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         FilledTonalIconButton(onClick = viewModel::toggleRouteBuilderMode) {
                             Icon(
                                 Icons.AutoMirrored.Filled.AltRoute,
-                                contentDescription = "Toggle Route Editor",
+                                contentDescription = stringResource(R.string.map_toggle_route_editor_cd),
                                 tint = if (uiState.routeBuilderMode) Color(0xFFFBBF24) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -417,7 +440,7 @@ fun MapScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             TextButton(onClick = viewModel::stopRoute) {
-                                Text("Stop Route", fontSize = 11.sp)
+                                Text(stringResource(R.string.action_stop_route), fontSize = 11.sp)
                             }
                         }
                         Slider(
@@ -481,19 +504,22 @@ fun MapScreen(
                         GeoMath.haversineDistanceMeters(activeTarget, uiState.selectedPin) > 20.0
                     ) {
                         FilledTonalButton(onClick = viewModel::walkToSelected) {
-                            Text("Walk Here", fontSize = 11.sp)
+                            Text(stringResource(R.string.action_walk_here), fontSize = 11.sp)
                         }
                     }
 
                     if (isActive) {
                         FilledTonalIconButton(onClick = { viewModel.togglePauseResume(isPaused) }) {
-                            Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, contentDescription = if (isPaused) "Resume" else "Pause")
+                            Icon(
+                                if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = stringResource(if (isPaused) R.string.action_resume else R.string.action_pause)
+                            )
                         }
                         Button(
                             onClick = viewModel::killSwitch,
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                         ) {
-                            Icon(Icons.Default.Stop, contentDescription = "Emergency kill switch")
+                            Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.map_emergency_stop_cd))
                         }
                     }
                 }
@@ -600,12 +626,12 @@ fun MapScreen(
         var rName by remember(uiState.editingRouteName) { mutableStateOf(uiState.editingRouteName) }
         AlertDialog(
             onDismissRequest = { showSaveRouteDialog = false },
-            title = { Text(if (uiState.editingRouteId != null) "Update Saved Route" else "Save Route to Library") },
+            title = { Text(stringResource(if (uiState.editingRouteId != null) R.string.map_update_route_title else R.string.map_save_route_title)) },
             text = {
                 OutlinedTextField(
                     value = rName,
                     onValueChange = { rName = it },
-                    label = { Text("Route Name") },
+                    label = { Text(stringResource(R.string.map_route_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -614,9 +640,9 @@ fun MapScreen(
                 Button(onClick = {
                     viewModel.saveBuiltRoute(rName)
                     showSaveRouteDialog = false
-                }) { Text("Save") }
+                }) { Text(stringResource(R.string.action_save)) }
             },
-            dismissButton = { TextButton(onClick = { showSaveRouteDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showSaveRouteDialog = false }) { Text(stringResource(R.string.action_cancel)) } }
         )
     }
 }

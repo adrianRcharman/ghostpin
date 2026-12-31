@@ -7,17 +7,35 @@
     <string name="widget_tap_to_teleport">Tap to teleport</string>
     <string name="multi_widget_name">GhostPin Multi-Pin &amp; Status</string>
     <string name="multi_widget_description">Live spoof status, emergency stop, and quick favorite slots</string>
+
+    <!-- Notification Channels & Strings -->
     <string name="notification_channel_spoof">Active Spoofing</string>
     <string name="notification_channel_spoof_desc">Controls active mock GPS simulation and emergency stop</string>
     <string name="notification_channel_stealth">System Sync</string>
     <string name="notification_channel_stealth_desc">Background synchronization status</string>
     <string name="notification_channel_recorder">GPS Recording</string>
     <string name="notification_channel_recorder_desc">Active real GPS path recording status</string>
+    <string name="notification_channel_local_api">Local API Server</string>
+    <string name="notification_channel_local_api_desc">Embedded HTTP &amp; WebSocket remote control server</string>
+    <string name="notif_resume_title">Tap to resume GhostPin</string>
+    <string name="notif_resume_text">Background start blocked for %1$s</string>
+    <string name="notif_stealth_title">System Sync Service</string>
+    <string name="notif_stealth_text">Background synchronization active</string>
+    <string name="notif_route_playing">GhostPin • Route Playing</string>
+    <string name="notif_route_paused">GhostPin • Route Paused</string>
+    <string name="notif_paused">GhostPin • Paused</string>
+    <string name="notif_active">GhostPin Active</string>
+    <string name="notif_waiting_fix">Waiting for fix…</string>
+    <string name="notif_kill_stop">Kill Stop</string>
+
+    <!-- Navigation -->
     <string name="nav_map">Map</string>
     <string name="nav_routes">Routes</string>
     <string name="nav_saved">Saved</string>
     <string name="nav_auto">Auto</string>
     <string name="nav_settings">Settings</string>
+
+    <!-- Common Actions & Status -->
     <string name="status_active">Active</string>
     <string name="status_off">Off</string>
     <string name="action_stop">Stop</string>
@@ -27,6 +45,210 @@
     <string name="action_start_spoof">Start Spoof</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_save">Save</string>
+    <string name="action_close">Close</string>
+    <string name="action_done">Done</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_create">Create</string>
+    <string name="action_fix">Fix</string>
+    <string name="action_add">Add</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_play">Play</string>
+    <string name="action_test">Test</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_import">Import</string>
+    <string name="action_export">Export</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_back">Back</string>
+    <string name="action_walk_here">Walk Here</string>
+    <string name="action_stop_route">Stop Route</string>
+    <string name="action_play_route">Play Route</string>
+    <string name="action_teleport_anyway">Teleport Anyway</string>
     <string name="shortcut_kill_short">Kill Stop</string>
     <string name="shortcut_kill_long">Emergency Kill Stop (restore real GPS)</string>
+
+    <!-- Map Screen & Dialogs -->
+    <string name="map_search_placeholder">Search city, place, or paste coords…</string>
+    <string name="map_search_cd">Search</string>
+    <string name="map_search_clear_cd">Clear search</string>
+    <string name="map_search_go_cd">Go to search result</string>
+    <string name="map_readiness_default">Select GhostPin in Developer Options → Mock location app</string>
+    <string name="map_vpn_mismatch">IP Mismatch: Public IP is %1$s (%2$s), spoof pin is %3$s. Enable matching VPN!</string>
+    <string name="map_cooldown_remaining">Cooldown: %1$s</string>
+    <string name="map_last_jump">Last Jump: %1$s</string>
+    <string name="map_travel_summary">Drive %1$s • Fly %2$s</string>
+    <string name="map_tool_manual">Manual coordinates</string>
+    <string name="map_tool_link">Paste maps link</string>
+    <string name="map_tool_random">Random location in radius</string>
+    <string name="map_tool_layers">Map layers</string>
+    <string name="map_tool_geofence">Geofence rings</string>
+    <string name="map_tool_patrol">Start geofence patrol</string>
+    <string name="map_tool_favorites">Toggle favorites layer on map</string>
+    <string name="map_tool_history">Toggle history trail on map</string>
+    <string name="map_tool_offline">Offline maps</string>
+    <string name="map_tool_save_fav">Save favorite spot</string>
+    <string name="map_toggle_joystick_cd">Toggle Joystick overlay</string>
+    <string name="map_toggle_hud_cd">Toggle Telemetry HUD overlay</string>
+    <string name="map_toggle_route_editor_cd">Toggle Route Editor</string>
+    <string name="map_emergency_stop_cd">Emergency kill switch</string>
+    <string name="map_route_editor_title">Route Editor (%1$s)%2$s</string>
+    <string name="map_snapping_suffix"> • Snapping…</string>
+    <string name="map_roads_label">Roads</string>
+    <string name="map_edit_pins">Edit Pins (%1$d)</string>
+    <string name="map_hide_pins">Hide Pins</string>
+    <string name="map_update_route_title">Update Saved Route</string>
+    <string name="map_save_route_title">Save Route to Library</string>
+    <string name="map_route_name_label">Route Name</string>
+    <string name="map_manual_coords_title">Manual Coordinates</string>
+    <string name="map_paste_link_title">Paste Maps URL / Geo URI</string>
+    <string name="map_random_radius_title">Random Location in Radius</string>
+    <string name="map_geofence_title">Geofence Radius Ring</string>
+    <string name="map_layer_title">Map Layer</string>
+    <string name="map_offline_title">Offline Map Tile Cache</string>
+    <string name="map_save_fav_title">Save Favorite Spot</string>
+    <string name="map_safety_jump_title">Confirm Large Jump / Cooldown</string>
+    <string name="map_safety_destination">Destination: %1$s</string>
+    <string name="map_safety_distance">Jump distance: %1$s</string>
+    <string name="map_safety_cooldown">Active cooldown remaining: %1$s</string>
+    <string name="map_cache_current_view">Cache Current Map View</string>
+    <string name="map_no_offline_regions">No offline regions cached yet.</string>
+    <string name="map_extract_pin">Extract Pin</string>
+    <string name="map_roll_pin">Roll &amp; Pin</string>
+    <string name="map_set_pin">Set Pin</string>
+    <string name="map_selected_label">Selected</string>
+
+    <!-- Routes Screen -->
+    <string name="routes_title">Routes &amp; Geo Files</string>
+    <string name="routes_replay_timestamps">Replay Original GPX Timestamps</string>
+    <string name="routes_elevation_speed">Elevation-Aware Speed (slower uphill)</string>
+    <string name="routes_gps_recorder_title">Real GPS Path Recorder</string>
+    <string name="routes_gps_recorder_idle">Record a real walk/drive with screen off (foreground service), save timestamps, and export GPX/KML/GeoJSON.</string>
+    <string name="routes_start_recording">Start Recording</string>
+    <string name="routes_stop_and_save">Stop &amp; Save</string>
+    <string name="routes_qa_recorder_title">Spoofed Session QA Recorder</string>
+    <string name="routes_qa_recorder_idle">Log every synthetic GPS fix injected during spoofing for NMEA 0183 / GPX export and deterministic replay.</string>
+    <string name="routes_record_fixes">Record Fixes</string>
+    <string name="routes_replay">Replay</string>
+    <string name="routes_playlists_title">Playlists (%1$d)</string>
+    <string name="routes_new_playlist">New Playlist</string>
+    <string name="routes_edit_playlist">Edit Playlist</string>
+    <string name="routes_playlist_name">Playlist Name</string>
+    <string name="routes_loop_playlist">Loop Playlist</string>
+    <string name="routes_add_step">Add Step</string>
+    <string name="routes_stop_active">Stop Active</string>
+    <string name="routes_library_title">Saved Route Library (%1$d)</string>
+    <string name="routes_library_empty">No saved routes yet. Use the Route Editor on the Map tab, import GPX/KML/KMZ/GeoJSON/TCX, or record a walk above.</string>
+    <string name="routes_single_waypoint_title">Single Waypoint File</string>
+    <string name="routes_save_as_favorite">Save as Favorite</string>
+    <string name="routes_dismiss">Dismiss</string>
+
+    <!-- Bookmarks Screen -->
+    <string name="bookmarks_tab_favorites">Favorites (%1$d)</string>
+    <string name="bookmarks_tab_history">History (%1$d)</string>
+    <string name="bookmarks_search_hint">Search name, tag, notes…</string>
+    <string name="bookmarks_filter_all">All</string>
+    <string name="bookmarks_empty">No matching favorites. Tap the bookmark button on the Map screen to save spots.</string>
+    <string name="bookmarks_history_title">Location &amp; Route History</string>
+    <string name="bookmarks_new_folder">New Folder</string>
+    <string name="bookmarks_manage_folder">Manage Folder</string>
+    <string name="bookmarks_folder_name">Folder Name</string>
+    <string name="bookmarks_edit_favorite">Edit Favorite</string>
+
+    <!-- Automation Screen -->
+    <string name="auto_title">Automation &amp; Power APIs</string>
+    <string name="auto_local_api_title">Local HTTP(S) / WebSocket Server</string>
+    <string name="auto_local_api_stopped">Stopped • Bearer token required</string>
+    <string name="auto_lan_access">Allow LAN access (0.0.0.0 + mDNS)</string>
+    <string name="auto_enable_tls">Enable HTTPS / TLS (self-signed)</string>
+    <string name="auto_rotate_token">Rotate Token</string>
+    <string name="auto_copy_token">Copy Token</string>
+    <string name="auto_qr_pair">QR Pair</string>
+    <string name="auto_pair_title">Pair Remote Client</string>
+    <string name="auto_broadcast_title">Tasker / MacroDroid / ADB API</string>
+    <string name="auto_broadcast_enabled">Enabled (API key required)</string>
+    <string name="auto_broadcast_disabled">Disabled by default for security</string>
+    <string name="auto_schedules_title">Scheduled Spoofing (%1$d)</string>
+    <string name="auto_schedules_empty">Automatically switch coordinates, start a route, or stop spoofing at specific times of day.</string>
+    <string name="auto_add_schedule_title">Add Spoof Schedule</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings &amp; Readiness</string>
+    <string name="settings_readiness_title">System Readiness &amp; Stability</string>
+    <string name="settings_realism_title">Realism, Physics &amp; Polling</string>
+    <string name="settings_joystick_title">Floating Joystick Overlay</string>
+    <string name="settings_profiles_title">Use-Case Profiles (%1$d)</string>
+    <string name="settings_safety_title">Safety, Cooldown &amp; Stealth</string>
+    <string name="settings_endpoints_title">Advanced Endpoints &amp; Local Maps</string>
+    <string name="settings_appearance_title">Appearance, Language &amp; Backup</string>
+    <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_anti_doze">Anti-Doze</string>
+    <string name="settings_save_current">Save Current</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_export_backup">Export Backup</string>
+    <string name="settings_restore_backup">Restore Backup</string>
+    <string name="settings_hud_place_title">HUD Street / City Line</string>
+    <string name="settings_hud_place_desc">Rate-limited reverse geocoding (≥150m move)</string>
+    <string name="settings_hud_stats_title">HUD Session Distance &amp; Timer</string>
+    <string name="settings_hud_stats_desc">Show cumulative distance &amp; elapsed time</string>
+    <string name="settings_joystick_haptics_title">Joystick Haptic Feedback</string>
+    <string name="settings_joystick_haptics_desc">Subtle vibration on preset, lock, compass &amp; stop</string>
+    <string name="settings_dynamic_color_title">Material You Dynamic Color</string>
+    <string name="settings_dynamic_color_desc">Use Android 12+ wallpaper accent colors</string>
+
+    <!-- Diagnostics Screen -->
+    <string name="diag_title">Provider Health &amp; Diagnostics</string>
+    <string name="diag_pipeline_title">Injection Pipeline</string>
+    <string name="diag_providers_title">Per-Provider Status</string>
+    <string name="diag_providers_empty">Start spoofing to collect live per-provider health metrics.</string>
+    <string name="diag_permissions_title">System Permissions Snapshot</string>
+    <string name="diag_copy_report">Copy Redacted Diagnostics Report</string>
+
+    <!-- Overlays -->
+    <string name="overlay_joy_expand">Expand GhostPin joystick</string>
+    <string name="overlay_joy_handle">Joystick handle, drag to move</string>
+    <string name="overlay_joy_cycle_speed">Cycle speed preset</string>
+    <string name="overlay_joy_compass">Toggle compass heading mode</string>
+    <string name="overlay_joy_mode">Toggle Analog or D-Pad mode</string>
+    <string name="overlay_joy_favorites">Quick teleport favorites</string>
+    <string name="overlay_joy_minimize">Minimize joystick to bubble</string>
+    <string name="overlay_joy_close">Close joystick overlay</string>
+    <string name="overlay_joy_lock">Toggle auto-walk lock</string>
+    <string name="overlay_joy_sprint">Hold to sprint at 2x speed</string>
+    <string name="overlay_joy_stop">Emergency stop spoofing</string>
+    <string name="overlay_hud_waiting">Waiting for telemetry…</string>
+    <string name="overlay_hud_desc">GhostPin live telemetry HUD, drag to move</string>
+
+    <!-- Tasker Plugin -->
+    <string name="tasker_action_title">GhostPin Tasker Action</string>
+    <string name="tasker_condition_title">GhostPin State Condition</string>
+    <string name="tasker_opt_in_warning">Note: Enable Tasker / Broadcast API in GhostPin → Auto tab for actions to execute.</string>
+
+    <!-- Plurals -->
+    <plurals name="plural_pins">
+        <item quantity="one">%d pin</item>
+        <item quantity="other">%d pins</item>
+    </plurals>
+    <plurals name="plural_steps">
+        <item quantity="one">%d step</item>
+        <item quantity="other">%d steps</item>
+    </plurals>
+    <plurals name="plural_fixes">
+        <item quantity="one">%d fix</item>
+        <item quantity="other">%d fixes</item>
+    </plurals>
+    <plurals name="plural_routes">
+        <item quantity="one">%d route</item>
+        <item quantity="other">%d routes</item>
+    </plurals>
+    <plurals name="plural_favorites">
+        <item quantity="one">%d favorite</item>
+        <item quantity="other">%d favorites</item>
+    </plurals>
+    <plurals name="plural_schedules">
+        <item quantity="one">%d schedule</item>
+        <item quantity="other">%d schedules</item>
+    </plurals>
 </resources>

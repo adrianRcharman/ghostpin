@@ -13,13 +13,16 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
+import com.ghostpin.app.R
 import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.domain.model.JoystickMode
 import com.ghostpin.app.domain.model.SpeedPreset
@@ -49,12 +52,12 @@ class JoystickOverlayController(
     private val onEmergencyStop: () -> Unit,
     private val onClose: () -> Unit,
     private val onQuickFavoriteSelected: (FavoriteEntity) -> Unit = {},
-    @Suppress("UnusedPrivateProperty")
-    private val loadFavorites: suspend () -> List<FavoriteEntity> = { emptyList() },
     private val onPositionChanged: (isLandscape: Boolean, xFrac: Float, yFrac: Float) -> Unit = { _, _, _ -> },
     private val initialPositionProvider: (isLandscape: Boolean) -> Pair<Float, Float> = { -1f to -1f }
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val accessibilityManager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    private val radialWheel = RadialFavoritesWheel(context, windowManager)
     private val handler = Handler(Looper.getMainLooper())
     private var rootView: LinearLayout? = null
     private var fullPanel: LinearLayout? = null
@@ -74,6 +77,7 @@ class JoystickOverlayController(
     private var idleOpacity = 0.42f
     private var currentMode = JoystickMode.ANALOG
     private var compassMode = false
+    private var hapticsEnabled = true
     private var autoLocked = false
     private var isCollapsed = false
     private var currentPreset = SpeedPreset.WALK
@@ -112,7 +116,7 @@ class JoystickOverlayController(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#00F5C4"))
             gravity = Gravity.CENTER
-            contentDescription = "Expand GhostPin joystick"
+            contentDescription = context.getString(R.string.overlay_joy_expand)
             val sizePx = (48 * density).toInt()
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
             background = GradientDrawable().apply {
@@ -148,11 +152,12 @@ class JoystickOverlayController(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, (6 * density).toInt())
-            contentDescription = "Joystick handle, drag to move"
+            contentDescription = context.getString(R.string.overlay_joy_handle)
         }
 
-        val speedBtn = createChip(currentPreset.shortLabel, "#00D4AA", "Cycle speed preset") {
+        val speedBtn = createChip(currentPreset.shortLabel, "#00D4AA", context.getString(R.string.overlay_joy_cycle_speed)) {
             wakeAlpha()
+            performHaptic(speedChip)
             onCycleSpeedPreset()
         }
         speedChip = speedBtn
@@ -160,9 +165,10 @@ class JoystickOverlayController(
         val compassBtn = createChip(
             if (compassMode) "N↑" else "M",
             if (compassMode) "#38BDF8" else "#94A3B8",
-            "Toggle compass heading mode"
+            context.getString(R.string.overlay_joy_compass)
         ) {
             wakeAlpha()
+            performHaptic(compassChip)
             compassMode = !compassMode
             updateCompassChip()
             onToggleCompass(compassMode)
@@ -173,7 +179,7 @@ class JoystickOverlayController(
         modeBtn = createChip(
             if (currentMode == JoystickMode.ANALOG) "D" else "A",
             "#CBD5E1",
-            "Toggle Analog or D-Pad mode"
+            context.getString(R.string.overlay_joy_mode)
         ) {
             wakeAlpha()
             currentMode = if (currentMode == JoystickMode.ANALOG) JoystickMode.DPAD else JoystickMode.ANALOG
@@ -184,17 +190,17 @@ class JoystickOverlayController(
         modeChip = modeBtn
 
         lateinit var favBtn: TextView
-        favBtn = createChip("★", "#FBBF24", "Quick teleport favorites") {
+        favBtn = createChip("★", "#FBBF24", context.getString(R.string.overlay_joy_favorites)) {
             wakeAlpha()
             showQuickFavoritesMenu(favBtn)
         }
 
-        val minBtn = createChip("–", "#94A3B8", "Minimize joystick to bubble") {
+        val minBtn = createChip("–", "#94A3B8", context.getString(R.string.overlay_joy_minimize)) {
             wakeAlpha()
             setCollapsed(true)
         }
 
-        val closeBtn = createChip("✕", "#F87171", "Close joystick overlay") {
+        val closeBtn = createChip("✕", "#F87171", context.getString(R.string.overlay_joy_close)) {
             hide()
             onClose()
         }
@@ -227,8 +233,9 @@ class JoystickOverlayController(
             setPadding(0, (6 * density).toInt(), 0, 0)
         }
 
-        val lockBtn = createChip("LOCK", "#94A3B8", "Toggle auto-walk lock") {
+        val lockBtn = createChip("LOCK", "#94A3B8", context.getString(R.string.overlay_joy_lock)) {
             wakeAlpha()
+            performHaptic(lockChip)
             autoLocked = JoystickVectorSource.toggleAutoWalkLock()
             updateLockChip()
             if (!autoLocked) {
@@ -244,7 +251,8 @@ class JoystickOverlayController(
         }
         sprintChip = sprintBtn
 
-        val stopBtn = createChip("STOP", "#FF5252", "Emergency stop spoofing") {
+        val stopBtn = createChip("STOP", "#FF5252", context.getString(R.string.overlay_joy_stop)) {
+            performHaptic(rootView, HapticFeedbackConstants.LONG_PRESS)
             JoystickVectorSource.reset()
             autoLocked = false
             updateLockChip()
@@ -307,19 +315,46 @@ class JoystickOverlayController(
     private fun showQuickFavoritesMenu(anchor: View) {
         val favs = cachedFavorites
         if (favs.isEmpty()) return
-        val popup = PopupMenu(context, anchor)
-        favs.take(12).forEachIndexed { idx, fav ->
-            popup.menu.add(0, idx, idx, fav.name)
+        // Retain accessible TalkBack-friendly list fallback when touch exploration is active
+        if (accessibilityManager?.isTouchExplorationEnabled == true) {
+            val popup = PopupMenu(context, anchor)
+            favs.take(12).forEachIndexed { idx, fav ->
+                popup.menu.add(0, idx, idx, fav.name)
+            }
+            popup.setOnMenuItemClickListener { item ->
+                val fav = favs.getOrNull(item.itemId) ?: return@setOnMenuItemClickListener false
+                performHaptic(anchor)
+                onQuickFavoriteSelected(fav)
+                true
+            }
+            runCatching { popup.show() }
+            return
         }
-        popup.setOnMenuItemClickListener { item ->
-            val fav = favs.getOrNull(item.itemId) ?: return@setOnMenuItemClickListener false
-            onQuickFavoriteSelected(fav)
-            true
+
+        if (radialWheel.isShowing) {
+            radialWheel.dismiss()
+            return
         }
-        runCatching { popup.show() }
+        val loc = IntArray(2)
+        anchor.getLocationOnScreen(loc)
+        radialWheel.show(
+            favorites = favs,
+            anchorX = loc[0] + anchor.width / 2,
+            anchorY = loc[1] + anchor.height / 2,
+            onSelected = { fav ->
+                performHaptic(anchor)
+                onQuickFavoriteSelected(fav)
+            }
+        )
+    }
+
+    private fun performHaptic(view: View?, constant: Int = HapticFeedbackConstants.KEYBOARD_TAP) {
+        if (!hapticsEnabled) return
+        runCatching { view?.performHapticFeedback(constant) }
     }
 
     fun hide() {
+        radialWheel.dismiss()
         handler.removeCallbacks(fadeRunnable)
         rootView?.let { v ->
             runCatching { windowManager.removeView(v) }
@@ -347,7 +382,8 @@ class JoystickOverlayController(
         idleOpacity: Float,
         mode: JoystickMode,
         compassEnabled: Boolean,
-        speedPreset: SpeedPreset
+        speedPreset: SpeedPreset,
+        hapticsEnabled: Boolean = true
     ) {
         val sizeChanged = sizeDp != currentSizeDp
         val modeChanged = mode != currentMode
@@ -356,6 +392,7 @@ class JoystickOverlayController(
         this.idleOpacity = idleOpacity.coerceIn(0.15f, 1.0f)
         this.currentMode = mode
         this.compassMode = compassEnabled
+        this.hapticsEnabled = hapticsEnabled
         this.currentPreset = speedPreset
 
         handler.post {
@@ -481,7 +518,7 @@ class JoystickOverlayController(
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#E2E8F0"))
             gravity = Gravity.CENTER
-            contentDescription = "Hold to sprint at 2x speed"
+            contentDescription = context.getString(R.string.overlay_joy_sprint)
             minHeight = (30 * density).toInt()
             setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
             background = GradientDrawable().apply {

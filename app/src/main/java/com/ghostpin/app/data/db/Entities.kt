@@ -73,8 +73,25 @@ data class SavedRouteEntity(
 
 @Serializable
 @Entity(
-    tableName = "schedules",
+    tableName = "playlists"
+)
+data class PlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val loopPlaylist: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(
+    tableName = "playlist_steps",
     foreignKeys = [
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlistId"],
+            onDelete = ForeignKey.CASCADE
+        ),
         ForeignKey(
             entity = SavedRouteEntity::class,
             parentColumns = ["id"],
@@ -83,7 +100,44 @@ data class SavedRouteEntity(
         )
     ],
     indices = [
+        Index(value = ["playlistId"]),
+        Index(value = ["routeId"])
+    ]
+)
+data class PlaylistStepEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val playlistId: Long,
+    val stepOrder: Int,
+    val stepType: String = "WAIT", // TELEPORT | ROUTE | PATROL | WAIT
+    val label: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val routeId: Long? = null,
+    val durationSeconds: Long = 60L,
+    val radiusMeters: Double = 250.0,
+    val speedKmh: Double = 5.0
+)
+
+@Serializable
+@Entity(
+    tableName = "schedules",
+    foreignKeys = [
+        ForeignKey(
+            entity = SavedRouteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["routeId"],
+            onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlistId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
         Index(value = ["routeId"]),
+        Index(value = ["playlistId"]),
         Index(value = ["enabled"])
     ]
 )
@@ -93,11 +147,12 @@ data class ScheduleEntity(
     val hour: Int,
     val minute: Int,
     val daysMask: Int = 0b1111111, // bit 0 = Mon .. bit 6 = Sun
-    val actionType: String = "START_PIN", // START_PIN | START_ROUTE | STOP
+    val actionType: String = "START_PIN", // START_PIN | START_ROUTE | START_PLAYLIST | STOP
     val targetLat: Double = 0.0,
     val targetLng: Double = 0.0,
     val targetName: String = "",
     val routeId: Long? = null,
+    val playlistId: Long? = null,
     val enabled: Boolean = true
 )
 

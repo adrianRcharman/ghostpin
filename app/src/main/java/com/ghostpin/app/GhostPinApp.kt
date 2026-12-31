@@ -15,6 +15,7 @@ import com.ghostpin.app.di.appModules
 import com.ghostpin.app.domain.ports.FavoritesRepository
 import com.ghostpin.app.engine.OfflineMapManager
 import com.ghostpin.app.engine.RealGpsRecorder
+import com.ghostpin.app.engine.tiles.LocalTileServer
 import com.ghostpin.app.service.NotificationHelper
 import com.ghostpin.app.widget.MultiPinWidgetProvider
 import com.ghostpin.app.widget.ShortcutSyncManager
@@ -42,6 +43,7 @@ class GhostPinApp : Application() {
     val gpsRecorder: RealGpsRecorder get() = get()
     val scheduleManager: ScheduleManager get() = get()
     val localApiServer: LocalApiServer get() = get()
+    val localTileServer: LocalTileServer get() = get()
 
     override fun onCreate() {
         super.onCreate()
@@ -64,5 +66,10 @@ class GhostPinApp : Application() {
                 }
             }
         }
+    }
+
+    override fun onTerminate() {
+        runCatching { kotlinx.coroutines.runBlocking { localTileServer.stop() } }
+        super.onTerminate()
     }
 }

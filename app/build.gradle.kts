@@ -110,6 +110,7 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = true
+        error += "MissingTranslation"
         disable += listOf("MockLocation")
     }
 
@@ -120,6 +121,7 @@ android {
 
     sourceSets {
         getByName("test").assets.srcDir("$projectDir/schemas")
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 }
 
@@ -161,6 +163,7 @@ dependencies {
 
     implementation(libs.maplibre.android.sdk)
     implementation(libs.play.services.location)
+    implementation(libs.play.services.wearable)
     implementation(libs.okhttp)
 
     implementation(libs.kotlinx.serialization.json)
@@ -182,4 +185,12 @@ dependencies {
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.mockk)
     testImplementation(libs.ktor.server.test.host)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.room.testing)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

@@ -111,6 +111,8 @@ class MapViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var snapJob: Job? = null
+    private var dragInitialWaypoints: List<RoutePoint>? = null
+    private var dragMoved = false
 
     init {
         // Fix #20: initialize selectedPin from FIRST REAL DataStore emission (never stuck on SF)
@@ -341,6 +343,47 @@ class MapViewModel(
         mutateWaypoints { it + RoutePoint(pt.lat, pt.lng, pt.alt) }
     }
 
+    fun insertWaypointAt(insertIndex: Int, pt: GeoPoint) {
+        mutateWaypoints { list ->
+            val idx = insertIndex.coerceIn(0, list.size)
+            list.toMutableList().apply { add(idx, RoutePoint(pt.lat, pt.lng, pt.alt)) }
+        }
+    }
+
+    fun beginWaypointDrag(index: Int) {
+        val current = _uiState.value.waypoints
+        if (index !in current.indices) return
+        dragInitialWaypoints = current
+        dragMoved = false
+    }
+
+    fun updateWaypointDrag(index: Int, newPoint: GeoPoint) {
+        val current = _uiState.value.waypoints
+        if (index !in current.indices) return
+        dragMoved = true
+        val updated = current.toMutableList().apply {
+            this[index] = this[index].copy(lat = newPoint.lat, lng = newPoint.lng)
+        }
+        _uiState.update { it.copy(waypoints = updated) }
+        rebuildPreviewRoute(updated, debounceMs = 250L)
+    }
+
+    fun endWaypointDrag() {
+        val snapshot = dragInitialWaypoints
+        val moved = dragMoved
+        dragInitialWaypoints = null
+        dragMoved = false
+        if (snapshot != null && moved) {
+            _uiState.update {
+                it.copy(
+                    undoStack = (it.undoStack + listOf(snapshot)).takeLast(30),
+                    redoStack = emptyList()
+                )
+            }
+            rebuildPreviewRoute(_uiState.value.waypoints, debounceMs = 0L)
+        }
+    }
+
     fun deleteWaypoint(index: Int) {
         mutateWaypoints { list ->
             if (index in list.indices) list.toMutableList().apply { removeAt(index) } else list
@@ -545,7 +588,7 @@ class MapViewModel(
     }
 
     /** Fix #30: always cancels any in-flight OSRM request before launching a new one. */
-    private fun rebuildPreviewRoute(newWaypoints: List<RoutePoint>) {
+    private fun rebuildPreviewRoute(newWaypoints: List<RoutePoint>, debounceMs: Long = 0L) {
         snapJob?.cancel()
         if (newWaypoints.size < 2) {
             _uiState.update { it.copy(snappedRoute = emptyList(), isBuildingRoute = false) }
@@ -556,6 +599,9 @@ class MapViewModel(
             return
         }
         snapJob = viewModelScope.launch {
+            if (debounceMs > 0L) {
+                kotlinx.coroutines.delay(debounceMs)
+            }
             _uiState.update { it.copy(isBuildingRoute = true) }
             val s = settingsStore.current()
             val res = routingProvider.snapRoute(newWaypoints, _uiState.value.routingProfile, s.customOsrmUrl)

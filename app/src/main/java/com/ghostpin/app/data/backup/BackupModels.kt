@@ -3,6 +3,8 @@ package com.ghostpin.app.data.backup
 import com.ghostpin.app.data.db.FavoriteEntity
 import com.ghostpin.app.data.db.FolderEntity
 import com.ghostpin.app.data.db.HistoryEntity
+import com.ghostpin.app.data.db.PlaylistEntity
+import com.ghostpin.app.data.db.PlaylistStepEntity
 import com.ghostpin.app.data.db.ProfileEntity
 import com.ghostpin.app.data.db.SavedRouteEntity
 import com.ghostpin.app.data.db.ScheduleEntity
@@ -29,6 +31,8 @@ data class GhostPinBackupV2(
     val favorites: List<FavoriteEntity> = emptyList(),
     val routes: List<SavedRouteEntity> = emptyList(),
     val schedules: List<ScheduleEntity> = emptyList(),
+    val playlists: List<PlaylistEntity> = emptyList(),
+    val playlistSteps: List<PlaylistStepEntity> = emptyList(),
     val profiles: List<ProfileEntity> = emptyList(),
     val history: List<HistoryEntity> = emptyList(),
     val settings: AppSettings? = null

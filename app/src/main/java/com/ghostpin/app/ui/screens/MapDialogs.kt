@@ -42,7 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.ghostpin.app.R
 import com.ghostpin.app.domain.math.CoordinateParser
 import com.ghostpin.app.domain.math.GeoMath
 import com.ghostpin.app.domain.model.GeoPoint
@@ -63,7 +65,7 @@ fun ManualCoordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Manual Coordinates") },
+        title = { Text(stringResource(R.string.map_manual_coords_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -101,10 +103,10 @@ fun ManualCoordDialog(
                 } else {
                     onApply(parsed, label.trim())
                 }
-            }) { Text("Set Pin") }
+            }) { Text(stringResource(R.string.map_set_pin)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -119,7 +121,7 @@ fun PasteMapsLinkDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Paste Maps URL / Geo URI") },
+        title = { Text(stringResource(R.string.map_paste_link_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -146,10 +148,10 @@ fun PasteMapsLinkDialog(
             Button(
                 onClick = { if (text.isNotBlank()) onResolve(text.trim()) },
                 enabled = text.isNotBlank()
-            ) { Text("Extract Pin") }
+            ) { Text(stringResource(R.string.map_extract_pin)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -165,7 +167,7 @@ fun RandomRadiusDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Random Location in Radius") },
+        title = { Text(stringResource(R.string.map_random_radius_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -197,9 +199,9 @@ fun RandomRadiusDialog(
             Button(onClick = {
                 val pt = GeoMath.randomPointInRadius(center, radiusMeters)
                 onGenerate(pt, radiusMeters)
-            }) { Text("Roll & Pin") }
+            }) { Text(stringResource(R.string.map_roll_pin)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 
@@ -219,7 +221,7 @@ fun GeofenceDialog(
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Geofence Radius Ring") },
+        title = { Text(stringResource(R.string.map_geofence_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 options.forEach { (r, label) ->
@@ -236,14 +238,14 @@ fun GeofenceDialog(
                         ) {
                             Text(label, style = MaterialTheme.typography.bodyLarge)
                             if (kotlin.math.abs(currentRadius - r) < 1.0) {
-                                Text("Active", color = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(R.string.status_active), color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } }
     )
 }
 
@@ -255,7 +257,7 @@ fun LayerPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Map Layer") },
+        title = { Text(stringResource(R.string.map_layer_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MapLayerType.entries.forEach { layer ->
@@ -272,14 +274,14 @@ fun LayerPickerDialog(
                         ) {
                             Text(layer.displayName, style = MaterialTheme.typography.bodyLarge)
                             if (layer == current) {
-                                Text("Selected", color = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(R.string.map_selected_label), color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } }
     )
 }
 
@@ -295,7 +297,7 @@ fun OfflineMapsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Offline Map Tile Cache") },
+        title = { Text(stringResource(R.string.map_offline_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -312,7 +314,7 @@ fun OfflineMapsDialog(
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null)
                     Spacer(Modifier.height(0.dp))
-                    Text("  Cache Current Map View")
+                    Text("  " + stringResource(R.string.map_cache_current_view))
                 }
 
                 if (progress.isDownloading) {
@@ -331,7 +333,7 @@ fun OfflineMapsDialog(
 
                 Text("Saved Regions (${regions.size})", style = MaterialTheme.typography.titleSmall)
                 if (regions.isEmpty()) {
-                    Text("No offline regions cached yet.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.map_no_offline_regions), style = MaterialTheme.typography.bodySmall)
                 } else {
                     LazyColumn(
                         modifier = Modifier.height(180.dp),
@@ -365,7 +367,7 @@ fun OfflineMapsDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_done)) } }
     )
 }
 
@@ -392,7 +394,7 @@ fun SaveFavoriteDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save Favorite Spot") },
+        title = { Text(stringResource(R.string.map_save_fav_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -467,8 +469,8 @@ fun SaveFavoriteDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(name.ifBlank { "Saved Pin" }, selectedFolderId, selectedColor, tags) }
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.action_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }

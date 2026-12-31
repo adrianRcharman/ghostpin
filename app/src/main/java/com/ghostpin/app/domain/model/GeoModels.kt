@@ -185,7 +185,14 @@ data class TelemetrySnapshot(
     val lastJumpDistanceMeters: Double = 0.0,
     val lastError: String? = null,
     val tickCount: Long = 0L,
-    val timestampMs: Long = 0L
+    val timestampMs: Long = 0L,
+    val activePlaylistName: String = "",
+    val activePlaylistStepIndex: Int = 0,
+    val activePlaylistStepCount: Int = 0,
+    val activePlaylistStepLabel: String = "",
+    val sessionDistanceMeters: Double = 0.0,
+    val sessionElapsedSeconds: Long = 0L,
+    val resolvedPlaceName: String = ""
 )
 
 data class TravelTimeEstimate(
@@ -233,6 +240,28 @@ data class RecordingState(
     val points: List<RoutePoint> = emptyList(),
     val totalDistanceMeters: Double = 0.0,
     val startedAtMs: Long = 0L
+)
+
+@Serializable
+data class RecordedSpoofFix(
+    val timestampEpochMs: Long,
+    val lat: Double,
+    val lng: Double,
+    val alt: Double,
+    val speedMps: Float,
+    val bearingDegrees: Float,
+    val accuracyMeters: Float,
+    val verticalAccuracyMeters: Float,
+    val satellites: Int,
+    val maxCn0: Int,
+    val meanCn0: Int
+)
+
+data class SpoofSessionRecordingState(
+    val isRecording: Boolean = false,
+    val fixCount: Int = 0,
+    val startedAtMs: Long = 0L,
+    val hasRecordedFixes: Boolean = false
 )
 
 data class OfflineRegionInfo(
