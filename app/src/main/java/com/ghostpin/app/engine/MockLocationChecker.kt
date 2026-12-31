@@ -46,6 +46,16 @@ object MockLocationChecker {
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
+    fun hasBackgroundLocationPermission(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            hasLocationPermission(context)
+        }
+
     fun hasNotificationPermission(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -73,12 +83,19 @@ object MockLocationChecker {
 
     fun checkReadiness(context: Context): ReadinessState = ReadinessState(
         hasLocationPermission = hasLocationPermission(context),
+        hasBackgroundLocationPermission = hasBackgroundLocationPermission(context),
         hasMockLocationSelected = isMockLocationEnabled(context),
         hasNotificationPermission = hasNotificationPermission(context),
         hasOverlayPermission = hasOverlayPermission(context),
         hasBatteryExemption = hasBatteryExemption(context),
         canScheduleExactAlarms = canScheduleExactAlarms(context)
     )
+
+    fun appDetailsSettingsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = android.net.Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     fun developerOptionsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {

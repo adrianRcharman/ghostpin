@@ -34,8 +34,15 @@ import com.ghostpin.app.engine.MockLocationEngine
 import com.ghostpin.app.engine.OfflineMapManager
 import com.ghostpin.app.engine.RealGpsRecorder
 import com.ghostpin.app.service.SpoofingCommandDispatcher
+import com.ghostpin.app.ui.viewmodel.AutomationViewModel
+import com.ghostpin.app.ui.viewmodel.BookmarksViewModel
+import com.ghostpin.app.ui.viewmodel.DiagnosticsViewModel
+import com.ghostpin.app.ui.viewmodel.MapViewModel
+import com.ghostpin.app.ui.viewmodel.RoutesViewModel
+import com.ghostpin.app.ui.viewmodel.SettingsViewModel
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import java.util.concurrent.TimeUnit
 
@@ -107,9 +114,19 @@ val automationModule = module {
     single { LocalApiServer(androidContext(), get()) }
 }
 
+val viewModelModule = module {
+    viewModel { MapViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { RoutesViewModel(get(), get(), get(), get(), get()) }
+    viewModel { BookmarksViewModel(get(), get(), get(), get()) }
+    viewModel { AutomationViewModel(get(), get(), get(), get(), get()) }
+    viewModel { SettingsViewModel(get(), get(), get(), get(), get()) }
+    viewModel { DiagnosticsViewModel() }
+}
+
 val appModules = listOf(
     databaseModule,
     networkModule,
     engineModule,
-    automationModule
+    automationModule,
+    viewModelModule
 )

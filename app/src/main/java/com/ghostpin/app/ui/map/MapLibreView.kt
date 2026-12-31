@@ -15,6 +15,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ghostpin.app.data.db.FavoriteEntity
+import com.ghostpin.app.data.db.HistoryEntity
 import com.ghostpin.app.data.remote.MapStyles
 import com.ghostpin.app.domain.math.GeoJsonBuilder
 import com.ghostpin.app.domain.model.GeoPoint
@@ -26,11 +28,13 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
@@ -38,21 +42,28 @@ import org.maplibre.android.style.layers.PropertyFactory.fillColor
 import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineDasharray
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.sources.GeoJsonSource
 
 private const val SRC_GEOFENCE = "ghostpin-src-geofence"
+private const val SRC_HISTORY_LINE = "ghostpin-src-history-line"
+private const val SRC_HISTORY_POINTS = "ghostpin-src-history-points"
 private const val SRC_ROUTE = "ghostpin-src-route"
 private const val SRC_WAYPOINTS = "ghostpin-src-waypoints"
+private const val SRC_FAVORITES = "ghostpin-src-favorites"
 private const val SRC_ACTIVE_PIN = "ghostpin-src-active-pin"
 private const val SRC_SELECTED_PIN = "ghostpin-src-selected-pin"
 
 private const val LYR_GEOFENCE_FILL = "ghostpin-lyr-geofence-fill"
 private const val LYR_GEOFENCE_LINE = "ghostpin-lyr-geofence-line"
+private const val LYR_HISTORY_LINE = "ghostpin-lyr-history-line"
+private const val LYR_HISTORY_POINTS = "ghostpin-lyr-history-points"
 private const val LYR_ROUTE_LINE = "ghostpin-lyr-route-line"
 private const val LYR_WAYPOINTS = "ghostpin-lyr-waypoints"
+private const val LYR_FAVORITES = "ghostpin-lyr-favorites"
 private const val LYR_SELECTED_PIN = "ghostpin-lyr-selected-pin"
 private const val LYR_ACTIVE_PIN_HALO = "ghostpin-lyr-active-halo"
 private const val LYR_ACTIVE_PIN = "ghostpin-lyr-active-pin"
@@ -84,20 +95,37 @@ class MapController {
 fun GhostPinMapView(
     modifier: Modifier = Modifier,
     layerType: MapLayerType,
+    customStyleUri: String = "",
     selectedPin: GeoPoint?,
     activePin: GeoPoint?,
     geofenceRadiusMeters: Double,
     routePoints: List<GeoPoint>,
     waypoints: List<RoutePoint>,
+    favorites: List<FavoriteEntity> = emptyList(),
+    showFavorites: Boolean = false,
+    history: List<HistoryEntity> = emptyList(),
+    showHistoryTrail: Boolean = false,
     cameraCommand: MapCameraCommand?,
     controller: MapController,
     onMapTap: (GeoPoint) -> Unit,
-    onMapLongPress: (GeoPoint) -> Unit
+    onMapLongPress: (GeoPoint) -> Unit,
+    onFavoriteTap: (FavoriteEntity) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
     val currentOnTap by rememberUpdatedState(onMapTap)
     val currentOnLongPress by rememberUpdatedState(onMapLongPress)
+    val currentOnFavoriteTap by rememberUpdatedState(onFavoriteTap)
+    val currentSelectedPin by rememberUpdatedState(selectedPin)
+    val currentActivePin by rememberUpdatedState(activePin)
+    val currentGeofence by rememberUpdatedState(geofenceRadiusMeters)
+    val currentRoutePoints by rememberUpdatedState(routePoints)
+    val currentWaypoints by rememberUpdatedState(waypoints)
+    val currentFavorites by rememberUpdatedState(favorites)
+    val currentShowFavorites by rememberUpdatedState(showFavorites)
+    val currentHistory by rememberUpdatedState(history)
+    val currentShowHistory by rememberUpdatedState(showHistoryTrail)
 
     val mapView = remember {
         MapView(context).apply { onCreate(null) }
@@ -105,50 +133,91 @@ fun GhostPinMapView(
 
     var mapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
-    var appliedLayer by remember { mutableStateOf<MapLayerType?>(null) }
+    var appliedStyleKey by remember { mutableStateOf<String?>(null) }
 
+    // Fix #17: Single-shot onDestroy guard + proper onPause/onStop/onDestroy + clear controller.map
     DisposableEffect(lifecycleOwner, mapView) {
+        var destroyed = false
+        val safeDestroy = {
+            if (!destroyed) {
+                destroyed = true
+                loadedStyle = null
+                controller.map = null
+                runCatching { mapView.onPause() }
+                runCatching { mapView.onStop() }
+                runCatching { mapView.onDestroy() }
+            }
+        }
         val observer = LifecycleEventObserver { _, event ->
+            if (destroyed) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> runCatching { mapView.onStart() }
+                Lifecycle.Event.ON_RESUME -> runCatching { mapView.onResume() }
+                Lifecycle.Event.ON_PAUSE -> runCatching { mapView.onPause() }
+                Lifecycle.Event.ON_STOP -> runCatching { mapView.onStop() }
+                Lifecycle.Event.ON_DESTROY -> safeDestroy()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView.onStop()
-            mapView.onDestroy()
+            safeDestroy()
         }
     }
 
-    // Load or switch style when layerType changes
-    LaunchedEffect(mapInstance, layerType) {
+    // Load or switch style when layerType or customStyleUri changes
+    val styleKey = "${layerType.name}|${customStyleUri.trim()}"
+    LaunchedEffect(mapInstance, styleKey) {
         val map = mapInstance ?: return@LaunchedEffect
-        if (appliedLayer == layerType && loadedStyle != null) return@LaunchedEffect
-        appliedLayer = layerType
-        map.setStyle(MapStyles.styleBuilderFor(layerType)) { style ->
+        if (appliedStyleKey == styleKey && loadedStyle != null) return@LaunchedEffect
+        // Fix #17: clear loadedStyle BEFORE setStyle so ticks never hit detached Style
+        loadedStyle = null
+        appliedStyleKey = styleKey
+        map.setStyle(MapStyles.styleBuilderFor(layerType, customStyleUri)) { style ->
             installOverlays(style)
             loadedStyle = style
             syncOverlayData(
                 style = style,
-                selectedPin = selectedPin,
-                activePin = activePin,
-                geofenceRadiusMeters = geofenceRadiusMeters,
-                routePoints = routePoints,
-                waypoints = waypoints
+                selectedPin = currentSelectedPin,
+                activePin = currentActivePin,
+                geofenceRadiusMeters = currentGeofence,
+                routePoints = currentRoutePoints,
+                waypoints = currentWaypoints,
+                favorites = currentFavorites,
+                showFavorites = currentShowFavorites,
+                history = currentHistory,
+                showHistoryTrail = currentShowHistory
             )
         }
     }
 
     // Keep GeoJSON sources synced reactively
-    LaunchedEffect(loadedStyle, selectedPin, activePin, geofenceRadiusMeters, routePoints, waypoints) {
+    LaunchedEffect(
+        loadedStyle,
+        selectedPin,
+        activePin,
+        geofenceRadiusMeters,
+        routePoints,
+        waypoints,
+        favorites,
+        showFavorites,
+        history,
+        showHistoryTrail
+    ) {
         val style = loadedStyle ?: return@LaunchedEffect
-        syncOverlayData(style, selectedPin, activePin, geofenceRadiusMeters, routePoints, waypoints)
+        syncOverlayData(
+            style = style,
+            selectedPin = selectedPin,
+            activePin = activePin,
+            geofenceRadiusMeters = geofenceRadiusMeters,
+            routePoints = routePoints,
+            waypoints = waypoints,
+            favorites = favorites,
+            showFavorites = showFavorites,
+            history = history,
+            showHistoryTrail = showHistoryTrail
+        )
     }
 
     // One-shot camera moves
@@ -172,10 +241,22 @@ fun GhostPinMapView(
                 map.uiSettings.isAttributionEnabled = true
                 map.uiSettings.isLogoEnabled = false
 
-                val initial = selectedPin ?: activePin ?: GeoPoint(37.7749, -122.4194)
+                val initial = currentSelectedPin ?: currentActivePin ?: GeoPoint(37.7749, -122.4194)
                 map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(initial.lat, initial.lng), 13.0))
 
                 map.addOnMapClickListener { latLng ->
+                    if (currentShowFavorites) {
+                        val screenPt = map.projection.toScreenLocation(latLng)
+                        val hit = runCatching {
+                            map.queryRenderedFeatures(screenPt, LYR_FAVORITES)
+                        }.getOrDefault(emptyList()).firstOrNull()
+                        val favId = hit?.getNumberProperty("id")?.toLong()
+                        val fav = favId?.let { id -> currentFavorites.firstOrNull { it.id == id } }
+                        if (fav != null) {
+                            currentOnFavoriteTap(fav)
+                            return@addOnMapClickListener true
+                        }
+                    }
                     currentOnTap(GeoPoint(latLng.latitude, latLng.longitude))
                     true
                 }
@@ -192,20 +273,11 @@ fun GhostPinMapView(
 private fun installOverlays(style: Style) {
     val empty = GeoJsonBuilder.emptyFeatureCollection()
 
-    if (style.getSource(SRC_GEOFENCE) == null) {
-        style.addSource(GeoJsonSource(SRC_GEOFENCE, empty))
-    }
-    if (style.getSource(SRC_ROUTE) == null) {
-        style.addSource(GeoJsonSource(SRC_ROUTE, empty))
-    }
-    if (style.getSource(SRC_WAYPOINTS) == null) {
-        style.addSource(GeoJsonSource(SRC_WAYPOINTS, empty))
-    }
-    if (style.getSource(SRC_SELECTED_PIN) == null) {
-        style.addSource(GeoJsonSource(SRC_SELECTED_PIN, empty))
-    }
-    if (style.getSource(SRC_ACTIVE_PIN) == null) {
-        style.addSource(GeoJsonSource(SRC_ACTIVE_PIN, empty))
+    listOf(
+        SRC_GEOFENCE, SRC_HISTORY_LINE, SRC_HISTORY_POINTS,
+        SRC_ROUTE, SRC_WAYPOINTS, SRC_FAVORITES, SRC_SELECTED_PIN, SRC_ACTIVE_PIN
+    ).forEach { id ->
+        if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, empty))
     }
 
     if (style.getLayer(LYR_GEOFENCE_FILL) == null) {
@@ -225,6 +297,27 @@ private fun installOverlays(style: Style) {
             )
         )
     }
+    if (style.getLayer(LYR_HISTORY_LINE) == null) {
+        style.addLayer(
+            LineLayer(LYR_HISTORY_LINE, SRC_HISTORY_LINE).withProperties(
+                lineColor(Color.parseColor("#A78BFA")),
+                lineWidth(2.2f),
+                lineOpacity(0.65f),
+                lineDasharray(arrayOf(2.0f, 2.0f))
+            )
+        )
+    }
+    if (style.getLayer(LYR_HISTORY_POINTS) == null) {
+        style.addLayer(
+            CircleLayer(LYR_HISTORY_POINTS, SRC_HISTORY_POINTS).withProperties(
+                circleRadius(4.0f),
+                circleColor(Color.parseColor("#A78BFA")),
+                circleOpacity(0.8f),
+                circleStrokeWidth(1.0f),
+                circleStrokeColor(Color.WHITE)
+            )
+        )
+    }
     if (style.getLayer(LYR_ROUTE_LINE) == null) {
         style.addLayer(
             LineLayer(LYR_ROUTE_LINE, SRC_ROUTE).withProperties(
@@ -233,6 +326,16 @@ private fun installOverlays(style: Style) {
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
                 lineOpacity(0.92f)
+            )
+        )
+    }
+    if (style.getLayer(LYR_FAVORITES) == null) {
+        style.addLayer(
+            CircleLayer(LYR_FAVORITES, SRC_FAVORITES).withProperties(
+                circleRadius(7.0f),
+                circleColor(Expression.get("color")),
+                circleStrokeWidth(2.0f),
+                circleStrokeColor(Color.WHITE)
             )
         )
     }
@@ -282,17 +385,35 @@ private fun syncOverlayData(
     activePin: GeoPoint?,
     geofenceRadiusMeters: Double,
     routePoints: List<GeoPoint>,
-    waypoints: List<RoutePoint>
+    waypoints: List<RoutePoint>,
+    favorites: List<FavoriteEntity>,
+    showFavorites: Boolean,
+    history: List<HistoryEntity>,
+    showHistoryTrail: Boolean
 ) {
+    if (!style.isFullyLoaded) return
     val ringCenter = activePin ?: selectedPin
-    style.getSourceAs<GeoJsonSource>(SRC_GEOFENCE)
-        ?.setGeoJson(GeoJsonBuilder.circlePolygon(ringCenter, geofenceRadiusMeters))
-    style.getSourceAs<GeoJsonSource>(SRC_ROUTE)
-        ?.setGeoJson(GeoJsonBuilder.lineString(routePoints))
-    style.getSourceAs<GeoJsonSource>(SRC_WAYPOINTS)
-        ?.setGeoJson(GeoJsonBuilder.numberedWaypoints(waypoints))
-    style.getSourceAs<GeoJsonSource>(SRC_SELECTED_PIN)
-        ?.setGeoJson(GeoJsonBuilder.point(selectedPin))
-    style.getSourceAs<GeoJsonSource>(SRC_ACTIVE_PIN)
-        ?.setGeoJson(GeoJsonBuilder.point(activePin))
+    runCatching {
+        style.getSourceAs<GeoJsonSource>(SRC_GEOFENCE)
+            ?.setGeoJson(GeoJsonBuilder.circlePolygon(ringCenter, geofenceRadiusMeters))
+        style.getSourceAs<GeoJsonSource>(SRC_ROUTE)
+            ?.setGeoJson(GeoJsonBuilder.lineString(routePoints))
+        style.getSourceAs<GeoJsonSource>(SRC_WAYPOINTS)
+            ?.setGeoJson(GeoJsonBuilder.numberedWaypoints(waypoints))
+        style.getSourceAs<GeoJsonSource>(SRC_FAVORITES)
+            ?.setGeoJson(if (showFavorites) GeoJsonBuilder.favorites(favorites) else GeoJsonBuilder.emptyFeatureCollection())
+        if (showHistoryTrail) {
+            val (lineJson, ptsJson) = GeoJsonBuilder.historyTrail(history)
+            style.getSourceAs<GeoJsonSource>(SRC_HISTORY_LINE)?.setGeoJson(lineJson)
+            style.getSourceAs<GeoJsonSource>(SRC_HISTORY_POINTS)?.setGeoJson(ptsJson)
+        } else {
+            val empty = GeoJsonBuilder.emptyFeatureCollection()
+            style.getSourceAs<GeoJsonSource>(SRC_HISTORY_LINE)?.setGeoJson(empty)
+            style.getSourceAs<GeoJsonSource>(SRC_HISTORY_POINTS)?.setGeoJson(empty)
+        }
+        style.getSourceAs<GeoJsonSource>(SRC_SELECTED_PIN)
+            ?.setGeoJson(GeoJsonBuilder.point(selectedPin))
+        style.getSourceAs<GeoJsonSource>(SRC_ACTIVE_PIN)
+            ?.setGeoJson(GeoJsonBuilder.point(activePin))
+    }
 }

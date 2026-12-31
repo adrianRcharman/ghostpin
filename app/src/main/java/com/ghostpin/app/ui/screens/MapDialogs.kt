@@ -1,15 +1,22 @@
 package com.ghostpin.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
@@ -373,8 +380,15 @@ fun SaveFavoriteDialog(
     var name by remember { mutableStateOf(defaultName.ifBlank { CoordinateParser.formatDecimal(point, 4) }) }
     var tags by remember { mutableStateOf("") }
     var selectedFolderId by remember { mutableStateOf<Long?>(null) }
-    val colors = listOf("#00D4AA", "#38BDF8", "#FBBF24", "#F472B6", "#A78BFA", "#FF5252")
-    var selectedColor by remember { mutableStateOf(colors.first()) }
+    val colorSwatches = listOf(
+        "#00D4AA" to "Teal",
+        "#38BDF8" to "Sky Blue",
+        "#FBBF24" to "Amber",
+        "#F472B6" to "Pink",
+        "#A78BFA" to "Violet",
+        "#FF5252" to "Red"
+    )
+    var selectedColor by remember { mutableStateOf(colorSwatches.first().first) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -403,13 +417,19 @@ fun SaveFavoriteDialog(
                 )
                 if (folderOptions.isNotEmpty()) {
                     Text("Folder", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         FilterChip(
                             selected = selectedFolderId == null,
                             onClick = { selectedFolderId = null },
                             label = { Text("None") }
                         )
-                        folderOptions.take(3).forEach { (id, fName) ->
+                        folderOptions.forEach { (id, fName) ->
                             FilterChip(
                                 selected = selectedFolderId == id,
                                 onClick = { selectedFolderId = id },
@@ -418,12 +438,27 @@ fun SaveFavoriteDialog(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    colors.forEach { hex ->
+                Text("Color", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    colorSwatches.forEach { (hex, label) ->
+                        val c = androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex))
                         FilterChip(
                             selected = selectedColor == hex,
                             onClick = { selectedColor = hex },
-                            label = { Text(hex.take(4)) }
+                            label = { Text(label) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(c)
+                                )
+                            }
                         )
                     }
                 }
