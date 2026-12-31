@@ -7,18 +7,24 @@ import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import com.ghostpin.app.domain.model.ProviderDiagnosticsSnapshot
+import com.ghostpin.app.domain.model.ProviderHealth
+import com.ghostpin.app.domain.ports.LocationInjector
 import com.ghostpin.app.domain.realism.RealisticFix
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Low-level Android no-root mock location injector.
- * Supports:
- * - LocationManager test providers (GPS_PROVIDER, NETWORK_PROVIDER, and API 31+ FUSED_PROVIDER)
- * - Google Play Services FusedLocationProviderClient mock mode
- * - Safe clean teardown restoring real GPS immediately
+ * Hardened against async FusedLocation races via a synchronized lock + generation token,
+ * idempotent startProviders() (no teardown gap on repeated teleports), monotonic wall-clock
+ * & elapsedRealtimeNanos timestamps, dynamic CN0 extras, and live per-provider health metrics.
  */
-class MockLocationEngine(private val context: Context) {
+class MockLocationEngine(private val context: Context) : LocationInjector {
 
     private val locationManager =
         context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -27,102 +33,228 @@ class MockLocationEngine(private val context: Context) {
         LocationServices.getFusedLocationProviderClient(context)
     }.getOrNull()
 
-    private val registeredProviders = mutableSetOf<String>()
+    private val lock = Any()
+    private val sessionGeneration = AtomicLong(0L)
+    private val registeredProviders = linkedSetOf<String>()
+    @Volatile
     private var fusedMockActive = false
+    @Volatile
+    private var lastFixTimeMs: Long = 0L
+    @Volatile
+    private var lastElapsedNanos: Long = 0L
 
-    fun startProviders(): Result<Unit> = runCatching {
-        if (!MockLocationChecker.isMockLocationEnabled(context)) {
-            throw SecurityException("GhostPin is not selected as the Mock Location App in Developer Options.")
-        }
+    private val providerStats = linkedMapOf<String, ProviderHealth>()
+    private var droppedTicks: Long = 0L
 
-        val providers = buildList {
-            add(LocationManager.GPS_PROVIDER)
-            add(LocationManager.NETWORK_PROVIDER)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(LocationManager.FUSED_PROVIDER)
+    private val _diagnostics = MutableStateFlow(ProviderDiagnosticsSnapshot())
+    override val diagnostics: StateFlow<ProviderDiagnosticsSnapshot> = _diagnostics.asStateFlow()
+
+    override fun startProviders(): Result<Unit> = synchronized(lock) {
+        runCatching {
+            if (!MockLocationChecker.isMockLocationEnabled(context)) {
+                throw SecurityException("GhostPin is not selected as the Mock Location App in Developer Options.")
             }
-        }
 
-        for (provider in providers) {
-            runCatching { locationManager.removeTestProvider(provider) }
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val props = ProviderProperties.Builder()
-                        .setHasNetworkRequirement(provider == LocationManager.NETWORK_PROVIDER)
-                        .setHasSatelliteRequirement(provider == LocationManager.GPS_PROVIDER)
-                        .setHasCellRequirement(false)
-                        .setHasMonetaryCost(false)
-                        .setHasAltitudeSupport(true)
-                        .setHasSpeedSupport(true)
-                        .setHasBearingSupport(true)
-                        .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
-                        .setAccuracy(ProviderProperties.ACCURACY_FINE)
-                        .build()
-                    locationManager.addTestProvider(provider, props)
-                } else {
-                    addLegacyTestProvider(provider)
+            val providers = standardProviders()
+            var anyActive = registeredProviders.isNotEmpty()
+
+            for (provider in providers) {
+                // Idempotent: do NOT tear down already-active providers on teleport!
+                if (registeredProviders.contains(provider)) {
+                    anyActive = true
+                    continue
                 }
-                locationManager.setTestProviderEnabled(provider, true)
-                registeredProviders.add(provider)
-            } catch (e: SecurityException) {
-                throw e
-            } catch (_: IllegalArgumentException) {
-                // Provider may not exist on minimal emulators/ROMs; continue with others
+                runCatching { locationManager.removeTestProvider(provider) }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val props = ProviderProperties.Builder()
+                            .setHasNetworkRequirement(provider == LocationManager.NETWORK_PROVIDER)
+                            .setHasSatelliteRequirement(provider == LocationManager.GPS_PROVIDER)
+                            .setHasCellRequirement(false)
+                            .setHasMonetaryCost(false)
+                            .setHasAltitudeSupport(true)
+                            .setHasSpeedSupport(true)
+                            .setHasBearingSupport(true)
+                            .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
+                            .setAccuracy(ProviderProperties.ACCURACY_FINE)
+                            .build()
+                        locationManager.addTestProvider(provider, props)
+                    } else {
+                        addLegacyTestProvider(provider)
+                    }
+                    locationManager.setTestProviderEnabled(provider, true)
+                    registeredProviders.add(provider)
+                    providerStats[provider] = (providerStats[provider] ?: ProviderHealth(provider))
+                        .copy(active = true, lastError = null)
+                    anyActive = true
+                } catch (e: SecurityException) {
+                    providerStats[provider] = (providerStats[provider] ?: ProviderHealth(provider))
+                        .copy(active = false, lastError = e.message)
+                    publishDiagnosticsLocked(0L)
+                    throw e
+                } catch (e: IllegalArgumentException) {
+                    providerStats[provider] = (providerStats[provider] ?: ProviderHealth(provider))
+                        .copy(active = false, lastError = e.message)
+                }
             }
-        }
 
-        if (registeredProviders.isEmpty()) {
-            throw IllegalStateException("Could not register any mock location providers.")
-        }
+            if (!anyActive || registeredProviders.isEmpty()) {
+                publishDiagnosticsLocked(0L)
+                throw IllegalStateException("Could not register any mock location providers.")
+            }
 
-        if (MockLocationChecker.hasLocationPermission(context)) {
-            try {
-                fusedClient?.setMockMode(true)?.addOnSuccessListener {
-                    fusedMockActive = true
-                }?.addOnFailureListener {
+            val gen = sessionGeneration.incrementAndGet()
+            if (MockLocationChecker.hasLocationPermission(context) && !fusedMockActive) {
+                val fusedKey = FUSED_PLAY_SERVICES_KEY
+                try {
+                    fusedClient?.setMockMode(true)
+                        ?.addOnSuccessListener {
+                            synchronized(lock) {
+                                if (sessionGeneration.get() == gen && registeredProviders.isNotEmpty()) {
+                                    fusedMockActive = true
+                                    providerStats[fusedKey] = (providerStats[fusedKey] ?: ProviderHealth(fusedKey))
+                                        .copy(active = true, lastError = null)
+                                    publishDiagnosticsLocked(0L)
+                                } else {
+                                    // Stale callback after stop: immediately turn mock mode back off
+                                    try {
+                                        fusedClient?.setMockMode(false)
+                                    } catch (_: SecurityException) {
+                                    }
+                                }
+                            }
+                        }
+                        ?.addOnFailureListener { e ->
+                            synchronized(lock) {
+                                if (sessionGeneration.get() == gen) {
+                                    fusedMockActive = false
+                                    providerStats[fusedKey] = (providerStats[fusedKey] ?: ProviderHealth(fusedKey))
+                                        .copy(active = false, lastError = e.message)
+                                    publishDiagnosticsLocked(0L)
+                                }
+                            }
+                        }
+                } catch (e: SecurityException) {
                     fusedMockActive = false
+                    providerStats[fusedKey] = (providerStats[fusedKey] ?: ProviderHealth(fusedKey))
+                        .copy(active = false, lastError = e.message)
                 }
-            } catch (_: SecurityException) {
-                fusedMockActive = false
             }
+            publishDiagnosticsLocked(0L)
         }
     }
 
-    fun pushLocation(fix: RealisticFix): Result<Unit> = runCatching {
-        if (registeredProviders.isEmpty()) {
-            startProviders().getOrThrow()
-        }
-        val now = System.currentTimeMillis()
-        val elapsedNanos = SystemClock.elapsedRealtimeNanos()
-
-        var anySucceeded = false
-        for (provider in registeredProviders) {
-            val loc = buildLocation(provider, fix, now, elapsedNanos)
-            try {
-                locationManager.setTestProviderLocation(provider, loc)
-                anySucceeded = true
-            } catch (e: SecurityException) {
-                throw e
-            } catch (_: Exception) {
-                // Continue pushing to remaining active providers
+    override fun pushLocation(fix: RealisticFix): Result<Unit> = synchronized(lock) {
+        val tickStart = SystemClock.elapsedRealtime()
+        runCatching {
+            if (registeredProviders.isEmpty()) {
+                startProviders().getOrThrow()
             }
-        }
 
-        if (fusedMockActive && MockLocationChecker.hasLocationPermission(context)) {
-            try {
-                val fusedLoc = buildLocation("fused", fix, now, elapsedNanos)
-                fusedClient?.setMockLocation(fusedLoc)
-            } catch (_: SecurityException) {
-                fusedMockActive = false
+            // Guarantee strictly monotonic timestamps (protects against NTP backward steps)
+            val nowMs = maxOf(System.currentTimeMillis(), lastFixTimeMs + 1L)
+            val elapsedNanos = maxOf(SystemClock.elapsedRealtimeNanos(), lastElapsedNanos + 1_000_000L)
+            lastFixTimeMs = nowMs
+            lastElapsedNanos = elapsedNanos
+
+            var anySucceeded = false
+            var lastNonFatalError: String? = null
+            val activeSnapshot = registeredProviders.toList()
+
+            for (provider in activeSnapshot) {
+                val loc = buildLocation(provider, fix, nowMs, elapsedNanos)
+                val pStart = SystemClock.elapsedRealtime()
+                try {
+                    locationManager.setTestProviderLocation(provider, loc)
+                    val latency = (SystemClock.elapsedRealtime() - pStart).coerceAtLeast(0L)
+                    val prev = providerStats[provider] ?: ProviderHealth(provider)
+                    providerStats[provider] = prev.copy(
+                        active = true,
+                        lastSuccessMs = nowMs,
+                        lastLatencyMs = latency,
+                        successCount = prev.successCount + 1L,
+                        lastError = null
+                    )
+                    anySucceeded = true
+                } catch (e: SecurityException) {
+                    val prev = providerStats[provider] ?: ProviderHealth(provider)
+                    providerStats[provider] = prev.copy(
+                        active = false,
+                        failureCount = prev.failureCount + 1L,
+                        lastError = e.message
+                    )
+                    droppedTicks += 1L
+                    publishDiagnosticsLocked(SystemClock.elapsedRealtime() - tickStart)
+                    throw e
+                } catch (e: Exception) {
+                    val prev = providerStats[provider] ?: ProviderHealth(provider)
+                    providerStats[provider] = prev.copy(
+                        active = false,
+                        failureCount = prev.failureCount + 1L,
+                        lastError = e.message
+                    )
+                    lastNonFatalError = "${provider}: ${e.message}"
+                }
             }
-        }
 
-        if (!anySucceeded) {
-            throw IllegalStateException("Failed to inject mock location into any provider.")
+            if (fusedMockActive && MockLocationChecker.hasLocationPermission(context)) {
+                val fusedKey = FUSED_PLAY_SERVICES_KEY
+                val gen = sessionGeneration.get()
+                val fStart = SystemClock.elapsedRealtime()
+                try {
+                    val fusedLoc = buildLocation("fused", fix, nowMs, elapsedNanos)
+                    fusedClient?.setMockLocation(fusedLoc)
+                        ?.addOnSuccessListener {
+                            synchronized(lock) {
+                                if (sessionGeneration.get() == gen) {
+                                    val prev = providerStats[fusedKey] ?: ProviderHealth(fusedKey)
+                                    providerStats[fusedKey] = prev.copy(
+                                        active = true,
+                                        lastSuccessMs = nowMs,
+                                        lastLatencyMs = (SystemClock.elapsedRealtime() - fStart).coerceAtLeast(0L),
+                                        successCount = prev.successCount + 1L,
+                                        lastError = null
+                                    )
+                                    publishDiagnosticsLocked(0L)
+                                }
+                            }
+                        }
+                        ?.addOnFailureListener { e ->
+                            synchronized(lock) {
+                                if (sessionGeneration.get() == gen) {
+                                    val prev = providerStats[fusedKey] ?: ProviderHealth(fusedKey)
+                                    providerStats[fusedKey] = prev.copy(
+                                        active = false,
+                                        failureCount = prev.failureCount + 1L,
+                                        lastError = e.message
+                                    )
+                                    publishDiagnosticsLocked(0L)
+                                }
+                            }
+                        }
+                } catch (e: SecurityException) {
+                    fusedMockActive = false
+                    val prev = providerStats[fusedKey] ?: ProviderHealth(fusedKey)
+                    providerStats[fusedKey] = prev.copy(
+                        active = false,
+                        failureCount = prev.failureCount + 1L,
+                        lastError = e.message
+                    )
+                }
+            }
+
+            val tickLatency = (SystemClock.elapsedRealtime() - tickStart).coerceAtLeast(0L)
+            if (!anySucceeded) {
+                droppedTicks += 1L
+                publishDiagnosticsLocked(tickLatency)
+                throw IllegalStateException(lastNonFatalError ?: "Failed to inject mock location into any provider.")
+            }
+            publishDiagnosticsLocked(tickLatency)
         }
     }
 
-    fun safeStopAndRestoreRealGps() {
+    override fun safeStopAndRestoreRealGps() = synchronized(lock) {
+        sessionGeneration.incrementAndGet()
         if (MockLocationChecker.hasLocationPermission(context)) {
             try {
                 fusedClient?.setMockMode(false)
@@ -134,29 +266,44 @@ class MockLocationEngine(private val context: Context) {
         val toRemove = registeredProviders.toList()
         registeredProviders.clear()
         for (provider in toRemove) {
-            runCatching {
-                locationManager.setTestProviderEnabled(provider, false)
+            runCatching { locationManager.setTestProviderEnabled(provider, false) }
+            runCatching { locationManager.removeTestProvider(provider) }
+            providerStats[provider]?.let { prev ->
+                providerStats[provider] = prev.copy(active = false)
             }
-            runCatching {
-                locationManager.removeTestProvider(provider)
-            }
+        }
+        providerStats[FUSED_PLAY_SERVICES_KEY]?.let { prev ->
+            providerStats[FUSED_PLAY_SERVICES_KEY] = prev.copy(active = false)
         }
 
-        // Belt-and-suspenders cleanup for standard providers if GhostPin registered them previously
-        val stdProviders = buildList {
-            add(LocationManager.GPS_PROVIDER)
-            add(LocationManager.NETWORK_PROVIDER)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(LocationManager.FUSED_PROVIDER)
-            }
-        }
-        for (provider in stdProviders) {
+        // Belt-and-suspenders cleanup for standard providers
+        for (provider in standardProviders()) {
             runCatching { locationManager.removeTestProvider(provider) }
+        }
+        publishDiagnosticsLocked(0L)
+    }
+
+    override val isProviderActive: Boolean
+        get() = synchronized(lock) { registeredProviders.isNotEmpty() }
+
+    private fun standardProviders(): List<String> = buildList {
+        add(LocationManager.GPS_PROVIDER)
+        add(LocationManager.NETWORK_PROVIDER)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(LocationManager.FUSED_PROVIDER)
         }
     }
 
-    val isProviderActive: Boolean
-        get() = registeredProviders.isNotEmpty()
+    private fun publishDiagnosticsLocked(tickLatencyMs: Long) {
+        _diagnostics.value = ProviderDiagnosticsSnapshot(
+            providers = providerStats.values.toList(),
+            fusedMockActive = fusedMockActive,
+            lastFixTimeMs = lastFixTimeMs,
+            lastTickLatencyMs = if (tickLatencyMs > 0L) tickLatencyMs else _diagnostics.value.lastTickLatencyMs,
+            droppedTicks = droppedTicks,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
 
     @Suppress("DEPRECATION")
     @android.annotation.SuppressLint("WrongConstant")
@@ -194,8 +341,12 @@ class MockLocationEngine(private val context: Context) {
         bearingAccuracyDegrees = fix.bearingAccuracyDegrees
         extras = Bundle().apply {
             putInt("satellites", fix.satellites)
-            putInt("maxCn0", 38)
-            putInt("meanCn0", 31)
+            putInt("maxCn0", fix.maxCn0)
+            putInt("meanCn0", fix.meanCn0)
         }
+    }
+
+    companion object {
+        const val FUSED_PLAY_SERVICES_KEY = "play_services_fused"
     }
 }

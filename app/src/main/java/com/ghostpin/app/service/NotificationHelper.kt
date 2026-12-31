@@ -158,7 +158,7 @@ object NotificationHelper {
         } else {
             ""
         }
-        val contentText = "$coordsText • ${String.format("%.1f", speedKmh)} km/h$cooldownText"
+        val contentText = "$coordsText • ${String.format(java.util.Locale.US, "%.1f", speedKmh)} km/h$cooldownText"
 
         return NotificationCompat.Builder(context, CHANNEL_SPOOF)
             .setSmallIcon(R.drawable.ic_tile_ghostpin)

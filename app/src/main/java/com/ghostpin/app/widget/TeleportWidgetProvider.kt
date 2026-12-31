@@ -91,7 +91,7 @@ class TeleportWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.widget_title, name)
                 setTextViewText(
                     R.id.widget_subtitle,
-                    if (isHere) "ACTIVE • Tap to Stop" else String.format("%.4f, %.4f", lat, lng)
+                    if (isHere) "ACTIVE • Tap to Stop" else String.format(java.util.Locale.US, "%.4f, %.4f", lat, lng)
                 )
                 setInt(
                     R.id.widget_icon,

@@ -6,6 +6,7 @@ import com.ghostpin.app.data.backup.BackupManager
 import com.ghostpin.app.data.db.GhostPinDatabase
 import com.ghostpin.app.data.prefs.SettingsRepository
 import com.ghostpin.app.data.remote.ElevationClient
+import com.ghostpin.app.data.remote.EndpointTester
 import com.ghostpin.app.data.remote.IpLocationChecker
 import com.ghostpin.app.data.remote.MapsRedirectResolver
 import com.ghostpin.app.data.remote.NominatimClient
@@ -16,13 +17,20 @@ import com.ghostpin.app.data.repository.RoomHistoryRepository
 import com.ghostpin.app.data.repository.RoomProfilesRepository
 import com.ghostpin.app.data.repository.RoomRoutesRepository
 import com.ghostpin.app.data.repository.RoomSchedulesRepository
+import com.ghostpin.app.domain.ports.ElevationProvider
 import com.ghostpin.app.domain.ports.FavoritesRepository
 import com.ghostpin.app.domain.ports.FoldersRepository
+import com.ghostpin.app.domain.ports.GeocodingProvider
 import com.ghostpin.app.domain.ports.HistoryRepository
+import com.ghostpin.app.domain.ports.IpGeoProvider
+import com.ghostpin.app.domain.ports.LocationInjector
 import com.ghostpin.app.domain.ports.ProfilesRepository
 import com.ghostpin.app.domain.ports.RoutesRepository
+import com.ghostpin.app.domain.ports.RoutingProvider
 import com.ghostpin.app.domain.ports.SchedulesRepository
 import com.ghostpin.app.domain.ports.SettingsStore
+import com.ghostpin.app.domain.realism.RealismEngine
+import com.ghostpin.app.engine.MockLocationEngine
 import com.ghostpin.app.engine.OfflineMapManager
 import com.ghostpin.app.engine.RealGpsRecorder
 import com.ghostpin.app.service.SpoofingCommandDispatcher
@@ -70,13 +78,25 @@ val networkModule = module {
     }
 
     single { NominatimClient(get()) }
+    single<GeocodingProvider> { get<NominatimClient>() }
+
     single { ElevationClient(get()) }
+    single<ElevationProvider> { get<ElevationClient>() }
+
     single { OsrmRoutingClient(get()) }
+    single<RoutingProvider> { get<OsrmRoutingClient>() }
+
     single { IpLocationChecker(get(), get()) }
+    single<IpGeoProvider> { get<IpLocationChecker>() }
+
     single { MapsRedirectResolver() }
+    single { EndpointTester(get()) }
 }
 
 val engineModule = module {
+    single { RealismEngine() }
+    single { MockLocationEngine(androidContext()) }
+    single<LocationInjector> { get<MockLocationEngine>() }
     single { OfflineMapManager(androidContext()) }
     single { RealGpsRecorder(androidContext()) }
     single { SpoofingCommandDispatcher(androidContext(), get(), get(), get()) }

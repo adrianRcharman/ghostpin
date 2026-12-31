@@ -343,7 +343,7 @@ fun OfflineMapsDialog(
                                         Text(region.name, style = MaterialTheme.typography.bodyMedium)
                                         val mb = region.completedBytes / (1024.0 * 1024.0)
                                         Text(
-                                            "${region.completedResources} tiles • ${String.format("%.1f", mb)} MB • z${region.minZoom.toInt()}-${region.maxZoom.toInt()}",
+                                            "${region.completedResources} tiles • ${String.format(java.util.Locale.US, "%.1f", mb)} MB • z${region.minZoom.toInt()}-${region.maxZoom.toInt()}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

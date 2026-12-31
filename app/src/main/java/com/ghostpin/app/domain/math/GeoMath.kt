@@ -1,7 +1,7 @@
 package com.ghostpin.app.domain.math
 
 import com.ghostpin.app.domain.model.GeoPoint
-import kotlin.math.PI
+import java.util.Locale
 import kotlin.math.acos
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -65,10 +65,9 @@ object GeoMath {
         val lat2 = asin((sinLat1 * cosAng + cosLat1 * sinAng * cos(brng)).coerceIn(-1.0, 1.0))
         val lng2 = lng1 + atan2(sin(brng) * sinAng * cosLat1, cosAng - sinLat1 * sin(lat2))
 
-        val normLng = ((Math.toDegrees(lng2) + 540.0) % 360.0) - 180.0
         return GeoPoint(
             lat = Math.toDegrees(lat2).coerceIn(-90.0, 90.0),
-            lng = normLng,
+            lng = normalizeLongitude(Math.toDegrees(lng2)),
             alt = origin.alt
         )
     }
@@ -80,10 +79,9 @@ object GeoMath {
         var dLng = b.lng - a.lng
         if (dLng > 180.0) dLng -= 360.0
         if (dLng < -180.0) dLng += 360.0
-        val lng = ((a.lng + dLng * f + 540.0) % 360.0) - 180.0
         return GeoPoint(
             lat = (a.lat + (b.lat - a.lat) * f).coerceIn(-90.0, 90.0),
-            lng = lng,
+            lng = normalizeLongitude(a.lng + dLng * f),
             alt = a.alt + (b.alt - a.alt) * f
         )
     }
@@ -120,13 +118,19 @@ object GeoMath {
     fun turnAngleDegrees(p0: GeoPoint, p1: GeoPoint, p2: GeoPoint): Double {
         val b1 = bearingBetween(p0, p1)
         val b2 = bearingBetween(p1, p2)
-        val diff = ((b2 - b1 + 540.0) % 360.0) - 180.0
+        val diff = normalizeLongitude(b2 - b1)
         return kotlin.math.abs(diff)
     }
 
     fun normalizeAngle(deg: Double): Double {
-        val m = deg % 360.0
-        return if (m < 0.0) m + 360.0 else m
+        val m = ((deg % 360.0) + 360.0) % 360.0
+        return if (m == 360.0) 0.0 else m
+    }
+
+    /** Euclidean wrap into [-180.0, 180.0) safe for arbitrary negative or positive longitudes. */
+    fun normalizeLongitude(lng: Double): Double {
+        val wrapped = ((((lng + 180.0) % 360.0) + 360.0) % 360.0) - 180.0
+        return if (wrapped == 180.0) -180.0 else wrapped
     }
 
     fun cardinalDirection(bearingDegrees: Double): String {
@@ -137,8 +141,8 @@ object GeoMath {
 
     fun formatDistance(meters: Double): String = when {
         meters < 1000.0 -> "${meters.roundToInt()} m"
-        meters < 10_000.0 -> String.format("%.2f km", meters / 1000.0)
-        else -> String.format("%.1f km", meters / 1000.0)
+        meters < 10_000.0 -> String.format(Locale.US, "%.2f km", meters / 1000.0)
+        else -> String.format(Locale.US, "%.1f km", meters / 1000.0)
     }
 
     fun formatDuration(seconds: Long): String {
@@ -147,8 +151,8 @@ object GeoMath {
         val m = (s % 3600L) / 60L
         val sec = s % 60L
         return when {
-            h > 0 -> String.format("%dh %02dm", h, m)
-            m > 0 -> String.format("%dm %02ds", m, sec)
+            h > 0 -> String.format(Locale.US, "%dh %02dm", h, m)
+            m > 0 -> String.format(Locale.US, "%dm %02ds", m, sec)
             else -> "${sec}s"
         }
     }
@@ -164,9 +168,7 @@ object GeoMath {
 
     fun clampLatLng(lat: Double, lng: Double, alt: Double = 0.0): GeoPoint = GeoPoint(
         lat = lat.coerceIn(-90.0, 90.0),
-        lng = ((lng + 540.0) % 360.0) - 180.0,
+        lng = normalizeLongitude(lng),
         alt = alt
     )
-
-    fun unusedPiRef(): Double = PI
 }

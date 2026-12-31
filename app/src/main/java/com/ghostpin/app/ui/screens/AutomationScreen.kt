@@ -232,7 +232,7 @@ fun AutomationScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "${sched.actionType}${if (sched.actionType == "START_PIN") " (${String.format("%.4f, %.4f", sched.targetLat, sched.targetLng)})" else ""}",
+                                        "${sched.actionType}${if (sched.actionType == "START_PIN") " (${String.format(Locale.US, "%.4f, %.4f", sched.targetLat, sched.targetLng)})" else ""}",
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

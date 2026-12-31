@@ -2,6 +2,7 @@ package com.ghostpin.app.engine
 
 import com.ghostpin.app.domain.model.GeoPoint
 import com.ghostpin.app.domain.model.LoopMode
+import com.ghostpin.app.domain.model.RoutePoint
 import com.ghostpin.app.domain.route.RoutePhysics
 import com.ghostpin.app.domain.route.RouteSample
 
@@ -12,11 +13,12 @@ class RouteSimulationEngine {
     private var loopMode: LoopMode = LoopMode.STOP
     private var pausedAtIntersectionRemainingMs: Long = 0L
     private var lastPausedVertexIndex: Int = -1
+    private var originalTimingReplay: Boolean = false
+
     var isRunning: Boolean = false
         private set
     var isPaused: Boolean = false
         private set
-
     var activeRouteName: String = ""
         private set
 
@@ -30,21 +32,30 @@ class RouteSimulationEngine {
         }
 
     val remainingMeters: Double
-        get() = (totalDistanceMeters - distanceMeters).coerceAtLeast(0.0)
+        get() = if (reversed) {
+            distanceMeters.coerceAtLeast(0.0)
+        } else {
+            (totalDistanceMeters - distanceMeters).coerceAtLeast(0.0)
+        }
 
     val isPausedAtIntersection: Boolean
         get() = pausedAtIntersectionRemainingMs > 0L
 
-    fun loadAndStart(
+    val isReversed: Boolean
+        get() = reversed
+
+    fun loadAndStartRoutePoints(
         name: String,
-        points: List<GeoPoint>,
-        mode: LoopMode
+        points: List<RoutePoint>,
+        mode: LoopMode,
+        originalTimingReplay: Boolean = false
     ): Boolean {
         val p = RoutePhysics(points)
         if (!p.isValid) return false
         physics = p
         activeRouteName = name
         loopMode = mode
+        this.originalTimingReplay = originalTimingReplay && p.hasTimestamps
         distanceMeters = 0.0
         reversed = false
         pausedAtIntersectionRemainingMs = 0L
@@ -53,6 +64,17 @@ class RouteSimulationEngine {
         isPaused = false
         return true
     }
+
+    fun loadAndStart(
+        name: String,
+        points: List<GeoPoint>,
+        mode: LoopMode
+    ): Boolean = loadAndStartRoutePoints(
+        name = name,
+        points = points.map { RoutePoint(it.lat, it.lng, it.alt) },
+        mode = mode,
+        originalTimingReplay = false
+    )
 
     fun setLoopMode(mode: LoopMode) {
         loopMode = mode
@@ -73,6 +95,7 @@ class RouteSimulationEngine {
         lastPausedVertexIndex = -1
         physics = null
         distanceMeters = 0.0
+        reversed = false
         activeRouteName = ""
     }
 
@@ -96,36 +119,37 @@ class RouteSimulationEngine {
         baseSpeedMps: Double,
         turnSlowdownsEnabled: Boolean,
         stopPausesEnabled: Boolean,
-        intersectionPauseSeconds: Double
+        intersectionPauseSeconds: Double,
+        elevationModulationEnabled: Boolean = false
     ): TickResult? {
         val p = physics ?: return null
         if (!isRunning) return null
 
-        val currentFrac = progressFraction
-        val currentSample = p.sampleAtProgress(currentFrac, turnSlowdownsEnabled, reversed)
+        val currentSample = p.sampleAtProgress(
+            fraction = progressFraction,
+            turnSlowdownsEnabled = turnSlowdownsEnabled,
+            reversed = reversed,
+            elevationModulationEnabled = elevationModulationEnabled
+        )
 
         if (isPaused) {
             return TickResult(currentSample, 0f, completed = false)
         }
 
-        // Intersection pause countdown
+        // Countdown active intersection / waypoint dwell pause
         if (pausedAtIntersectionRemainingMs > 0L) {
             pausedAtIntersectionRemainingMs = (pausedAtIntersectionRemainingMs - deltaTimeMs).coerceAtLeast(0L)
             return TickResult(currentSample, 0f, completed = false)
         }
 
-        // Detect sharp intersection for realistic stop pause
-        if (stopPausesEnabled &&
-            currentSample.isSharpIntersection &&
-            currentSample.segmentIndex != lastPausedVertexIndex
-        ) {
-            lastPausedVertexIndex = currentSample.segmentIndex
-            pausedAtIntersectionRemainingMs = (intersectionPauseSeconds * 1000.0).toLong().coerceAtLeast(500L)
-            return TickResult(currentSample, 0f, completed = false)
+        val segmentSpeedMps = when {
+            originalTimingReplay -> p.originalTimingSpeedMps(currentSample.segmentIndex) ?: baseSpeedMps
+            currentSample.segmentSpeedOverrideMps != null -> currentSample.segmentSpeedOverrideMps
+            else -> baseSpeedMps
         }
-
-        val effectiveSpeed = baseSpeedMps * currentSample.speedMultiplier
+        val effectiveSpeed = (segmentSpeedMps * currentSample.speedMultiplier).coerceAtLeast(0.0)
         val stepMeters = effectiveSpeed * (deltaTimeMs / 1000.0)
+
         val step = RoutePhysics.advanceDistance(
             currentDistanceMeters = distanceMeters,
             deltaMeters = stepMeters,
@@ -133,13 +157,43 @@ class RouteSimulationEngine {
             loopMode = loopMode,
             reversed = reversed
         )
+
+        // Check if this tick crosses any sharp intersection or waypoint with pauseSeconds > 0
+        if (!step.wrapped && (stopPausesEnabled || p.routePoints.any { it.pauseSeconds > 0.0 })) {
+            val stop = p.findFirstCrossedStop(
+                prevDist = distanceMeters,
+                nextDist = step.nextDistanceMeters,
+                reversed = reversed,
+                stopPausesEnabled = stopPausesEnabled,
+                intersectionPauseSeconds = intersectionPauseSeconds,
+                lastPausedVertexIndex = lastPausedVertexIndex
+            )
+            if (stop != null) {
+                distanceMeters = stop.distanceMeters
+                lastPausedVertexIndex = stop.vertexIndex
+                pausedAtIntersectionRemainingMs = (stop.pauseSeconds * 1000.0).toLong().coerceAtLeast(500L)
+                val clampedSample = p.sampleAtProgress(
+                    fraction = progressFraction,
+                    turnSlowdownsEnabled = turnSlowdownsEnabled,
+                    reversed = reversed,
+                    elevationModulationEnabled = elevationModulationEnabled
+                )
+                return TickResult(clampedSample, 0f, completed = false)
+            }
+        }
+
         distanceMeters = step.nextDistanceMeters
-        if (step.nextReversed != reversed) {
+        if (step.wrapped || step.nextReversed != reversed) {
             lastPausedVertexIndex = -1
         }
         reversed = step.nextReversed
 
-        val nextSample = p.sampleAtProgress(progressFraction, turnSlowdownsEnabled, reversed)
+        val nextSample = p.sampleAtProgress(
+            fraction = progressFraction,
+            turnSlowdownsEnabled = turnSlowdownsEnabled,
+            reversed = reversed,
+            elevationModulationEnabled = elevationModulationEnabled
+        )
         if (step.completed) {
             isRunning = false
             isPaused = false
@@ -152,4 +206,5 @@ class RouteSimulationEngine {
     }
 
     fun getCurrentRoutePoints(): List<GeoPoint> = physics?.points.orEmpty()
+    fun getCurrentDetailedRoutePoints(): List<RoutePoint> = physics?.routePoints.orEmpty()
 }

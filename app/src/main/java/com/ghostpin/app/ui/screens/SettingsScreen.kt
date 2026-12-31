@@ -165,7 +165,7 @@ fun SettingsScreen(
 
                 SettingSwitchRow(
                     title = "Realistic GPS Jitter / Micro-Drift",
-                    subtitle = "Natural ${String.format("%.1f", settings.jitterMaxMeters)}m drift so pin never looks frozen",
+                    subtitle = "Natural ${String.format(java.util.Locale.US, "%.1f", settings.jitterMaxMeters)}m drift so pin never looks frozen",
                     checked = settings.jitterEnabled
                 ) { v -> scope.launch { app.settingsRepository.update { it.copy(jitterEnabled = v) } } }
                 if (settings.jitterEnabled) {

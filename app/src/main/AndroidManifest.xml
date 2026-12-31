@@ -117,6 +117,13 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Real GPS Path Recorder Foreground Service -->
+        <service
+            android:name=".service.GpsRecorderForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- Android Quick Settings Tile -->
         <service
             android:name=".service.SpoofTileService"

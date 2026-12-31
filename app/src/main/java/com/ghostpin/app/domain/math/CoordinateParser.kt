@@ -39,13 +39,18 @@ object CoordinateParser {
             }
         }
 
-        // 2. Try DDM (Degrees Decimal Minutes: 37°46.493'N 122°25.163'W)
+        // 2. Try DDM (Degrees Decimal Minutes: 37°46.493'N 122°25.163'W or reversed lng, lat)
         val ddmMatches = DDM_REGEX.findAll(trimmed).toList()
         if (ddmMatches.size >= 2 && dmsMatches.isEmpty()) {
             val lat = parseDdmComponent(ddmMatches[0], expectLat = true)
             val lng = parseDdmComponent(ddmMatches[1], expectLat = false)
             if (lat != null && lng != null) {
                 return GeoPoint(lat, lng)
+            }
+            val latRev = parseDdmComponent(ddmMatches[1], expectLat = true)
+            val lngRev = parseDdmComponent(ddmMatches[0], expectLat = false)
+            if (latRev != null && lngRev != null) {
+                return GeoPoint(latRev, lngRev)
             }
         }
 

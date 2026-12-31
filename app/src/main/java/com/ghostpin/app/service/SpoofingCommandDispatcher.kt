@@ -211,24 +211,15 @@ class SpoofingCommandDispatcher(
         if (!speed.isFinite() || speed <= 0.0) {
             return CommandResult(false, "Invalid patrol speed")
         }
-        // Build a patrol path of random waypoints inside radius so existing service can execute immediately
-        // (Wave 2 upgrades service to GeofencePatrolMotionSource for continuous organic patrol)
-        val center = GeoPoint(cmd.centerLat, cmd.centerLng)
-        val pts = buildList {
-            add(RoutePoint(center.lat, center.lng, name = "Start"))
-            repeat(12) { idx ->
-                val wp = GeoMath.randomPointInRadius(center, cmd.radiusMeters * 0.85)
-                add(RoutePoint(wp.lat, wp.lng, name = "Patrol ${idx + 1}"))
-            }
+        val intent = Intent(context, SpoofingForegroundService::class.java).apply {
+            action = SpoofingForegroundService.ACTION_START_PATROL
+            putExtra(SpoofingForegroundService.EXTRA_LAT, cmd.centerLat)
+            putExtra(SpoofingForegroundService.EXTRA_LNG, cmd.centerLng)
+            putExtra(SpoofingForegroundService.EXTRA_RADIUS_METERS, cmd.radiusMeters.coerceAtLeast(20.0))
+            putExtra(SpoofingForegroundService.EXTRA_SPEED_KMH, speed.coerceIn(0.5, 250.0))
+            putExtra(SpoofingForegroundService.EXTRA_NAME, cmd.name.ifBlank { "Geofence Patrol" })
         }
-        return dispatchStartRoutePoints(
-            SpoofCommand.StartRoutePoints(
-                name = cmd.name,
-                points = pts,
-                loopMode = LoopMode.LOOP,
-                speedKmh = speed.coerceIn(0.5, 250.0)
-            )
-        )
+        return startForegroundSafe(intent, cmd.name.ifBlank { "Geofence Patrol" }, cmd.centerLat, cmd.centerLng)
     }
 
     private suspend fun dispatchSetSpeed(speedKmh: Double): CommandResult {

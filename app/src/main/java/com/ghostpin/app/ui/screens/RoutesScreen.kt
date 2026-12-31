@@ -230,7 +230,7 @@ fun RoutesScreen(
                                 Text(route.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    "${GeoMath.formatDistance(route.totalDistanceMeters)} • ${String.format("%.1f", settings.speedUnit.fromKmh(route.defaultSpeedKmh))} ${settings.speedUnit.suffix} • ${route.loopMode}",
+                                    "${GeoMath.formatDistance(route.totalDistanceMeters)} • ${String.format(java.util.Locale.US, "%.1f", settings.speedUnit.fromKmh(route.defaultSpeedKmh))} ${settings.speedUnit.suffix} • ${route.loopMode}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
